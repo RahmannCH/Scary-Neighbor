@@ -11,3 +11,7 @@ Belum ada pertanyaan blocker. Orchestrator melanjutkan area yang tidak terblokir
 3. Report internal: dimatikan, dibangun inbox operasional, atau diterima sebagai catatan server dengan disclosure?
 4. Icon dan thumbnail: placeholder diterima atau screenshot gameplay asli?
 5. Nama "Scary Neighbor" dan kemiripan visual: verifikasi Creator Dashboard dan risiko merek sebelum publik.
+
+## Blocker sementara
+
+- Image generation gagal: cx/gpt-image 403 Forbidden, gemini image 429 Too Many Requests. Concept image C1-C4 tertunda sampai akun provider 9Router tersedia lagi. Loop tetap jalan untuk PRD, spec, dan kode.
