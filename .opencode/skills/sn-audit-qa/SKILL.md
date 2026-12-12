@@ -48,6 +48,34 @@ Mock UI multi-resolusi tanpa overlap. Geometry audit semua viewport. Touch targe
 
 Setiap perbaikan putaran sebelumnya diuji ulang. Tambahkan kasus yang dulu gagal ke daftar cek permanen.
 
+## Gate pre-commit review (merged dari requesting-code-review + code-review)
+
+Sebelum commit kode:
+
+1. Ambil diff: `git diff --staged` atau rentang commit tetap.
+2. Static security scan: rahasia, `loadstring`, remote tanpa validasi, akses DataStore tanpa pcall, string dari client dipakai mentah, permission dev command bocor ke publik.
+3. Jalankan baseline test dan lint yang tersedia. Catat hasil nyata.
+4. Self-review checklist: nama, duplikasi, dead code, komentar sampah, error handling di batas.
+5. Reviewer terpisah: delegasi `sn-qa` untuk review independen. Jangan menilai kode sendiri sebagai lulus.
+6. Evaluasi temuan: blokir bila P0, catat P1/P2.
+7. Auto-fix loop hanya untuk perbaikan aman dan jelas. Sisanya catat di `MAN_QUESTIONS`.
+8. Baru commit.
+
+Review dua sumbu: Standards (mengikuti aturan repo di `AGENTS.md` dan skill) dan Spec (sesuai brief atau tiket asal). Laporkan keduanya terpisah.
+
+## Loop diagnosis bug (merged dari systematic-debugging + diagnosing-bugs)
+
+1. Redact data sensitif.
+2. Bangun feedback loop: test atau reproduksi minimal yang deterministik.
+3. Reproduksi lalu minimalkan kasus.
+4. Hipotesis eksplisit, satu per satu, dengan prediksi yang bisa gagal.
+5. Instrumentasi: log terarah atau assert, bukan print acak.
+6. Perbaiki akar, tambahkan regression test.
+7. Bersihkan instrumentasi.
+8. Untuk performance regression: ukur dulu baseline (waktu, jumlah instance, frekuensi remote), baru optimasi. Tanpa ukuran, jangan klaim lebih cepat.
+
+Red flag: langsung menambal gejala, mengubah beberapa hal sekaligus, tidak bisa mereproduksi tapi mengklaim sudah benar.
+
 ## Format temuan
 
 `file:baris | severity | reproduksi | dampak | saran`. Jangan melebihkan bukti. Mock bukan perangkat nyata.

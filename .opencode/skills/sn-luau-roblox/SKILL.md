@@ -44,6 +44,20 @@ Client hanya intent. Server memvalidasi jarak, facing, line of sight, state, coo
 - Rojo build wajib lulus sebelum klaim build.
 - Test hijau = gate lokal, bukan bukti selesai.
 
+## TDD cycle (merged dari test-driven-development + tdd)
+
+RED: tulis satu test yang gagal karena perilaku belum ada. Jalankan, lihat gagal dengan alasan yang benar.
+GREEN: implementasi paling kecil yang membuat test lulus. Tidak lebih.
+REFACTOR: rapikan tanpa mengubah perilaku. Test tetap hijau.
+
+Aturan:
+
+- Satu test satu perilaku. Irisan vertikal, bukan test horizontal massal sebelum ada kode.
+- Test adalah spesifikasi. Kalau test sulit ditulis, desain antarmukanya masih kabur. Perbaiki desain dulu.
+- Seam tempat test dipasang: fungsi murni di `src/shared`, handler server dengan dependency yang bisa diinjeksi, bukan UI.
+- Anti-pattern: test yang menguji implementasi internal, assertion lemah, mock berlebihan, test yang selalu hijau.
+- Kalau macet: kembali ke test yang paling kecil dan paling jelas lebih dulu.
+
 ## Anti-exploit
 
 - Client tidak menentukan role, kunci, item, speed, stamina, channel, grab, rescue, escape, win.

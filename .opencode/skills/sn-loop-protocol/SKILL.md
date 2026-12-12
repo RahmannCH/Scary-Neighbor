@@ -38,3 +38,16 @@ Lihat `loop/ROUND_TEMPLATE.md`. Wajib menyebut: status, bukti, celah tersisa, au
 ## Aturan laporan
 
 Tanpa em dash. Sapaan sesuai konteks (Owner untuk dokumen publik, Man untuk laporan pribadi bila diminta). Pisahkan fakta, inferensi, belum terbukti.
+
+## Precedence metode (diadopsi dari matriks L0-L5)
+
+Urutan penerapan metode dalam satu putaran:
+
+- L0 BOOT: muat konteks dan aturan keras sekali di awal (`AGENTS.md`, `LOOP_CONTRACT`, skill routing). Idempoten, jangan diulang.
+- L1 SCOPE: tentukan file dan area target sebelum membaca atau mengubah apa pun. Jangan ekspansi scope tanpa alasan tertulis.
+- L2 COMPRESS: ringkas hasil riset sebelum dipakai. Jangan kompres sebelum scope jelas.
+- L3 EXECUTE: pilih tepat satu domain kerja utama per putaran: code, design, visual, gameplay, atau research.
+- L4 VERIFY: gate sebelum menutup putaran. Code: review lalu debug bila gagal. Design: audit a11y, kontras, keyboard. Visual: POV checklist. Audio: kritik cue.
+- L5 PERSIST: catat keputusan dan pelajaran, update state. Setelah dokumen aturan dipulihkan atau diubah, deklarasikan ulang aturan keras yang berlaku.
+
+Konflik diselesaikan: aturan keras menang atas skill domain, klaim berbasis bukti menang atas klaim optimis, keputusan Owner menang atas asumsi agent.

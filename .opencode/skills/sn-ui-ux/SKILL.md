@@ -56,3 +56,12 @@ TweenService untuk panel, button, countdown, role reveal, objective, lock, notif
 ## Anti AI slop
 
 Kritik tiap layar: apakah template dashboard generik? apakah kartu dalam kartu dalam kartu? apakah hierarki jelas? apakah satu CTA? apakah terasa dari dunia game ini?
+
+## Copy dan teks UI (diadopsi dari humanizer)
+
+- Tulis kalimat pendek, konkret, dengan suara manusia. Hilangkan pola AI: "delve", "seamless", "elevate", "unleash", em dash berlebihan, tiga poin trikolon di mana-mana, pembuka "In today's...", penutup "In conclusion".
+- Jangan mengulang ide yang sama dengan kata berbeda.
+- Hindari hedge kosong: "very", "really", "quite", "basically".
+- Label UI singkat dan jujur. Tombol menyebut aksi, bukan konsep: "Siap", bukan "Konfirmasi kesiapan partisipasi".
+- Teks lokal ID dan EN diuji dengan string terpanjang.
+

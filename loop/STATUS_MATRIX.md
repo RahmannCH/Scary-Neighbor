@@ -32,3 +32,4 @@ Bukti lokal wajib merujuk file, perintah, atau output nyata. Test hijau bukan bu
 | Publish metadata, icon, thumbnail, maturity, genre | 1 | belum dimulai | - | - | - | keputusan Owner + Creator Dashboard |
 | ZIP, snapshot rbxlx, GitHub | 1 | belum dimulai | repo GitHub aktif | snapshot dan ZIP belum ada | - | - |
 | Loop engine (agent, skill, command, driver) | 6 | Fondasi masuk | `.opencode/`, `loop/`, `scripts/run-loop.ps1` | smoke test driver | uji dry-run | - |
+| Kurasi skills Hermes ke opencode | 6 | Fondasi masuk | `docs/design/skills-audit.md`, skill `sn-*` (7 folder), routing di `AGENTS.md` | eksekusi nyata per skill saat dibutuhkan belum terbukti | pakai skill di putaran 1 | - |

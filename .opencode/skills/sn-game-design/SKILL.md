@@ -41,3 +41,16 @@ Scout (cepat, buka rute), Detective (hint terkuantisasi, bukan oracle), Bagger (
 ## Anti-slop desain
 
 Jangan menambah mekanik checklist. Tanya dulu: apakah pemain merasakannya? apakah terbaca dalam tiga detik? apakah menghapus mekanik lain? Jangan ada panel tutorial permanen, minimap, atau objective feed ramai.
+
+## Metode ideation (diadopsi dari creative-ideation)
+
+Saat butuh ide, pilih satu metode bernama dan jalankan dengan sengaja, bukan brainstorming bebas:
+
+- Constraint removal: hapus satu batasan inti, lihat apa yang terbuka.
+- Inversion: balik tujuan atau role, lalu periksa apakah masih seru.
+- Mashup: gabungkan dua loop dari genre berbeda, uji apakah konflik atau sinergi.
+- Player fantasy: mulai dari kalimat "pemain ingin terasa seperti...", turunkan mekanik.
+- Worst idea: tulis ide terburuk, cari benih yang bisa diselamatkan.
+- Reference abstraction: ambil satu game referensi, tulis hanya kurva pacing dan bentuk loop-nya, buang seluruh ekspresinya, lalu bangun ulang dengan dunia sendiri.
+
+Setiap ide dicatat dengan metode asalnya dan dinilai: clarity, fit Roblox, distinctiveness, fun menit pertama, replay/social, feasibility, mobile, safety, IP, testability. Simpan yang menang di `docs/design/concepts/`, bukan di chat.

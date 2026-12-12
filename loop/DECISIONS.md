@@ -39,3 +39,12 @@ Pemutus: Owner.
 Pilihan: semua agent ikut model default session (`9router/Bansos`) sampai Owner mengganti per agent di `opencode.json`.
 Alasan: konfigurasi minimal dulu, mudah diubah nanti.
 Pemutus: orchestrator (asumsi).
+
+## 2026-12-13 - Kurasi skills Hermes
+
+Konteks: registry 252 skill dari 3 sumber. `.agents` (119) otomatis terbaca opencode, hermes (147) tidak.
+Pilihan: kurasi, bukan daftar semua folder. Yang relevan diadopsi ke skill `sn-*` proyek. Detail per skill di `docs/design/skills-audit.md`.
+Alasan: mencegah double job, tabrakan nama (overlap nama hanya 12), dan noise deskripsi asing di tiap sesi. Enam skill L0-L5 tidak ada filenya di disk sehingga hanya metodenya yang diadopsi ke `sn-loop-protocol`.
+Dampak: `sn-roblox-studio` baru. `sn-luau-roblox`, `sn-audit-qa`, `sn-ui-ux`, `sn-game-design`, `sn-loop-protocol` diperkaya. Tabel routing skill ditambahkan ke `AGENTS.md` agar pemuatan deterministik.
+Pemutus: orchestrator berdasarkan arahan Owner untuk mengaudit dan mengimplementasikan dengan logika yang tidak bertabrakan.
+

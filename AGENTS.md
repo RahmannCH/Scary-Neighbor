@@ -36,6 +36,21 @@ Orchestrator mendelegasikan ke subagent lewat tool task. Satu brief self-contain
 - Planner phase: `sn-producer`, `sn-research`, `sn-design`, `sn-gameplay`.
 - Builder phase: `sn-code`, `sn-visual`, `sn-qa`, `sn-office`.
 
+## Skill routing (muat otomatis saat pekerjaan cocok)
+
+| Pekerjaan | Skill yang dimuat |
+| --- | --- |
+| Menulis atau review Luau, Rojo, sinkron Studio, MCP | `sn-roblox-studio`, `sn-luau-roblox` |
+| UI, HUD, menu, flow, copy UI | `sn-ui-ux` |
+| Map, lighting, POV, affordance, material | `sn-visual-hd` |
+| Mekanik, role, bot, balance, lore, ideation | `sn-game-design` |
+| Audit, debug, pre-commit review, regression | `sn-audit-qa` |
+| Awal tiap putaran loop | `sn-loop-protocol` |
+| Kritik visual atau teks anti-slop | `antislop` plus modulnya bila tersedia |
+
+Jangan memuat skill yang tidak relevan ke pekerjaan saat itu.
+
+
 ## State loop
 
 Dokumen kerja di `loop/`: `LOOP_BRIEF.md`, `LOOP_CONTRACT.md`, `STATE.md`, `STATUS_MATRIX.md`, `DECISIONS.md`, `LESSONS.md`, `MAN_QUESTIONS.md`, `rounds/`.
