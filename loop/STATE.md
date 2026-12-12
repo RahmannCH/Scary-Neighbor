@@ -18,3 +18,4 @@ Rencana putaran berikut: stage 6 Implement untuk flow. Scaffold Rojo, shared con
 
 - P0 selesai: loop engine terpasang. Kurasi skills selesai. Visual PRD ada di `docs/design/visual-prd.md`.
 - Status matrix masih stage awal. Diisi oleh putaran.
+- Timeout pada round driver 1 (20261213-021423). Periksa D:\Programming\Scary Neighbor\loop\logs\round-20261213-021423.out.log.

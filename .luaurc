@@ -1,0 +1,4 @@
+{
+	"languageMode": "nonstrict",
+	"globals": ["game", "script", "workspace", "task", "Instance", "Enum", "warn", "tick"]
+}

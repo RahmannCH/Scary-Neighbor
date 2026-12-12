@@ -74,13 +74,14 @@ for ($i = 1; $i -le $Rounds; $i++) {
   }
   $completed++
 
-  git add -A 2>$null
+  $ErrorActionPreference = "Continue"
+  git add -A 2>&1 | Out-Null
   $dirty = git status --porcelain
   if ($dirty) {
     $lastRound = Get-ChildItem (Join-Path $ProjectRoot "loop\rounds") -Filter "round-*.md" -ErrorAction SilentlyContinue |
       Sort-Object Name | Select-Object -Last 1
     $label = if ($lastRound) { $lastRound.BaseName } else { "driver-$stamp" }
-    git commit -m "loop: $label" | Out-Null
+    git commit -m "loop: $label" 2>&1 | Out-Null
     if ($Push) {
       git push origin main 2>&1 | ForEach-Object { Write-Host $_ }
       if ($LASTEXITCODE -ne 0) { Write-Host "Peringatan: push gagal. Commit tetap lokal." }
@@ -88,6 +89,7 @@ for ($i = 1; $i -le $Rounds; $i++) {
   } else {
     Write-Host "Tidak ada perubahan untuk di-commit."
   }
+  $ErrorActionPreference = "Stop"
 
   Write-Host "[$(Get-Date -Format 'HH:mm')] Round driver $i selesai. Log: $outLog"
 }
