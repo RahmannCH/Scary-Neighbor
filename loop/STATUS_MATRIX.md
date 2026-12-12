@@ -8,7 +8,7 @@ Bukti lokal wajib merujuk file, perintah, atau output nyata. Test hijau bukan bu
 
 | Fitur | Stage | Status | Bukti lokal | Celah tersisa | Audit berikutnya | Blocker |
 | --- | --- | --- | --- | --- | --- | --- |
-| Flow menu, lobby, class select, ready, countdown, role reveal, playing, ended, rematch | 1 | belum dimulai | - | seluruh flow belum ada | putaran 1 | - |
+| Flow menu, lobby, class select, ready, countdown, role reveal, playing, ended, rematch | 5 | Sedang dimaksimalkan | `docs/design/flow-state-machine.md` (361 baris), `docs/design/flow-prd.md` (998 baris, K1-K16), `docs/design/flow-plan-lock.md` (L1-L20) | belum ada kode, 11 keputusan ditunda, angka FOV dan HUD masih hipotesis | stage 6 implement lalu audit POV flow dan payload | - |
 | Social deduction dan informasi asimetris | 1 | belum dimulai | - | - | - | - |
 | Kelas Scout, Detective, Bagger, Brave, Leader | 1 | belum dimulai | - | - | - | - |
 | Neighbor menyamar dan Monster | 1 | belum dimulai | - | - | - | - |

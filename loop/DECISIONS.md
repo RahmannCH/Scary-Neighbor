@@ -40,6 +40,30 @@ Pilihan: semua agent ikut model default session (`9router/Bansos`) sampai Owner 
 Alasan: konfigurasi minimal dulu, mudah diubah nanti.
 Pemutus: orchestrator (asumsi).
 
+## 2026-12-13 - Plan Lock flow (putaran 1)
+
+Konteks: area flow adalah akar kegagalan v0.7 (lobby tidak terasa, bot auto-start, UI bertumpuk, notifikasi ganda).
+Opsi: (A) langsung kode dengan asumsi, (B) dokumen outline saja, (C) PRD plus diagram plus kritik anti-slop lalu Plan Lock.
+Pilihan: C.
+Alasan: tangga kematangan wajib, stage 5 harus dicapai sebelum Builder. Kritik anti-slop menemukan 16 masalah nyata sebelum kode ditulis.
+Dampak: 20 keputusan terkunci (L1-L20) di `docs/design/flow-plan-lock.md`, 11 hal ditunda untuk Owner, putaran berikut masuk implement.
+Pemutus: orchestrator di bawah aturan loop, Owner untuk hal yang ditunda.
+
+## 2026-12-13 - Objective capsule mengecil, bukan banner permanen
+
+Konteks: visual PRD menetapkan capsule 34 sampai 36 persen viewport, brief melarang objective permanen.
+Pilihan: capsule penuh 4 detik setelah berubah, lalu ikon plus satu baris 22 persen, maksimal dua perubahan per 10 detik.
+Alasan: menjaga keterbacaan tanpa menutupi layar.
+Dampak: ukuran final HUD menunggu Studio playtest.
+Pemutus: orchestrator (keputusan desain, bisa diubah Owner).
+
+## 2026-12-13 - Satu event bus untuk feed dan notify
+
+Konteks: v0.7 gagal karena event yang sama muncul di banner dan feed.
+Pilihan: satu event bus, satu kunci dedupe. Feed hanya event dunia, notify hanya event personal.
+Alasan: mencegah duplikasi secara struktural, bukan dengan if tambahan.
+Pemutus: orchestrator dari pelajaran v0.7.
+
 ## 2026-12-13 - Kurasi skills Hermes
 
 Konteks: registry 252 skill dari 3 sumber. `.agents` (119) otomatis terbaca opencode, hermes (147) tidak.

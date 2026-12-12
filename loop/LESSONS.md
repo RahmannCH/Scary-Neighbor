@@ -13,3 +13,6 @@ Pelajaran yang bisa dipakai ulang. Dedupe tiap putaran. Buang yang basi.
 - Decor LOD yang salah bisa menjadi rintangan tak terlihat atau menyembunyikan part collide.
 - Skill terinstall, PRD panjang, dan ZIP jadi bukan bukti kemajuan fitur.
 - Satu brief per delegasi, self-contained, satu owner per file, integrasi serial.
+- Kritik anti-slop sebelum Plan Lock menemukan tabrakan aturan yang tidak terlihat saat outline (capsule vs larangan objective permanen, feed vs notify).
+- Nama state harus satu kanonik untuk server, client, HUD, dan test. Alias nama cepat berubah jadi dua sumber kebenaran.
+- Angka UI dalam px tanpa kondisi viewport adalah presisi palsu. Hitung dari min(viewportWidth, viewportHeight) lalu clamp.

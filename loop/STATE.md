@@ -1,10 +1,10 @@
 # State
 
-Round terakhir: 0
-Area aktif: (belum ada, driver akan mengisi)
-Stage aktif: 1 Outline
+Round terakhir: 1
+Area aktif: Flow menu, lobby, class select, ready, countdown, role reveal, playing HUD, ended, rematch
+Stage aktif: 5 Plan Lock (plan terkunci di `docs/design/flow-plan-lock.md`, belum ada kode)
 Blocker: image generation (403 cx/gpt-image, 429 gemini image, provider 9Router sedang tidak tersedia). Concept image C1-C4 tertunda. Kerja teks dan kode tidak terblokir.
-Rencana putaran berikut: susun backlog penuh dari brief, lalu mulai area flow menu dan lobby pada stage 1, naik tangga kematangan hingga Plan Lock sebelum kode.
+Rencana putaran berikut: stage 6 Implement untuk flow. Scaffold Rojo, shared contract (enum state, tipe payload publik dan privat, event bus dedupe), server round state machine, test T-FLOW lebih dulu.
 
 ## Sesi 8 jam
 
