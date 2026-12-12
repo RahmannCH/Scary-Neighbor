@@ -1,0 +1,27 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "agent": {
+    "sn-orchestrator": {
+      "description": "Orchestrator loop Scary Neighbor: planner lalu builder per putaran.",
+      "mode": "primary",
+      "permission": {
+        "edit": "allow",
+        "bash": "allow"
+      }
+    },
+    "sn-producer": { "description": "Coordinator: goals, fase, status matrix, blocker, laporan.", "mode": "subagent" },
+    "sn-research": { "description": "Riset: sumber publik, Roblox docs, horror reference, skill/video breakdown.", "mode": "subagent" },
+    "sn-design": { "description": "Desain: art direction, UI/UX, PRD visual, anti AI slop, diagram flow.", "mode": "subagent" },
+    "sn-gameplay": { "description": "Gameplay logic: state machine, role, social deduction, bot AI, balance, anti-exploit.", "mode": "subagent" },
+    "sn-code": { "description": "Ngoding: Luau server/client/shared, Rojo, test, debugging, code review.", "mode": "subagent" },
+    "sn-visual": { "description": "Visual 3D dan POV: map, material, lighting, camera, affordances, LOD, performa.", "mode": "subagent" },
+    "sn-qa": { "description": "QA verifier: audit adversarial, fuzz, property, regression, screenshot checklist.", "mode": "subagent" },
+    "sn-office": { "description": "Kantor dan memory: aturan tertulis, keputusan, changelog, laporan, update brief.", "mode": "subagent" }
+  },
+  "command": {
+    "loop": {
+      "description": "Jalankan satu putaran loop penuh (plan lalu build).",
+      "agent": "sn-orchestrator"
+    }
+  }
+}

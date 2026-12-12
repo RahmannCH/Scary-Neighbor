@@ -1,0 +1,12 @@
+private/
+node_modules/
+*.rbxl
+*.rbxlx
+!snapshots/
+*.rbxm
+*.rbxmx
+*.log
+loop/logs/
+loop/STOP
+.DS_Store
+Thumbs.db
