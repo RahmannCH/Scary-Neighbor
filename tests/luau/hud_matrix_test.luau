@@ -4,7 +4,7 @@ local HudMatrix = require("../../src/shared/HudMatrix")
 
 return {
 	{
-		name = "T-HUD-001 Playing hides nameplate and shows timer",
+		name = "T-HUD-001a Playing hides nameplate and shows timer",
 		run = function()
 			local row = HudMatrix.forState("Playing")
 			assert(row.nameplate == "H")
@@ -13,7 +13,7 @@ return {
 		end,
 	},
 	{
-		name = "T-HUD-001 Hidden shrinks objective and hides inventory",
+		name = "T-HUD-001b Hidden shrinks objective and hides inventory",
 		run = function()
 			local row = HudMatrix.forState("Hidden")
 			assert(row.objective == "P")
@@ -23,14 +23,14 @@ return {
 		end,
 	},
 	{
-		name = "T-HUD-001 Lobby shows nameplate, MainMenu does not",
+		name = "T-HUD-001c Lobby shows nameplate, MainMenu does not",
 		run = function()
 			assert(HudMatrix.forState("Lobby").nameplate == "V")
 			assert(HudMatrix.forState("MainMenu").nameplate == "H")
 		end,
 	},
 	{
-		name = "T-HUD-001 Monster hides inventory, Neighbor keeps Kid parity",
+		name = "T-HUD-001d Monster hides inventory, Neighbor keeps Kid parity",
 		run = function()
 			assert(HudMatrix.forState("Playing:Monster").inventory == "H")
 			local kid = HudMatrix.forState("Playing")
@@ -41,7 +41,7 @@ return {
 		end,
 	},
 	{
-		name = "T-HUD-001 every state has every field",
+		name = "T-HUD-001e every state has every field",
 		run = function()
 			for _, state in
 				{

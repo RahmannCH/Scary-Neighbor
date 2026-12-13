@@ -327,10 +327,13 @@ function RoundStateMachine.openClass(self: any, id: string): (boolean, string)
 	return true, self._state
 end
 
--- R3
-function RoundStateMachine.closeClass(self: any): (boolean, string)
+-- R3. Only the opener closes the card, unless the opener already left (release handled elsewhere).
+function RoundStateMachine.closeClass(self: any, id: string?): (boolean, string)
 	if self._state ~= self._states.ClassSelect then
 		return false, `cannot close class from {self._state}`
+	end
+	if self._classOpener ~= nil and id ~= self._classOpener then
+		return false, "only opener can close class card"
 	end
 	self._state = self._states.Lobby
 	self._classOpener = nil

@@ -50,6 +50,33 @@ return {
 		end,
 	},
 	{
+		name = "unsubscribe by reference survives earlier unsubscribe",
+		run = function()
+			local bus = EventBus.new()
+			local seenA, seenB = {}, {}
+			local unsubA = bus:subscribe("notify", function(event)
+				table.insert(seenA, event.key)
+			end)
+			local unsubB = bus:subscribe("notify", function(event)
+				table.insert(seenB, event.key)
+			end)
+			unsubA()
+			unsubB()
+			bus:publish("notify", { key = "x" })
+			assert(#seenA == 0 and #seenB == 0, "B mesti berhenti setelah unsubB")
+		end,
+	},
+	{
+		name = "drained keys may be published again",
+		run = function()
+			local bus = EventBus.new()
+			assert(bus:publish("feed", { key = "locked:red" }))
+			assert(not bus:publish("feed", { key = "locked:red" }))
+			assert(#bus:drain("feed") == 1)
+			assert(bus:publish("feed", { key = "locked:red" }), "key yang sudah drain harus bisa dipakai lagi")
+		end,
+	},
+	{
 		name = "unknown channel rejected",
 		run = function()
 			local bus = EventBus.new()

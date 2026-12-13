@@ -32,8 +32,8 @@ return {
 			local machine = newMachine({ value = 0 })
 			machine:enterLobby("kid1")
 			assert(machine:openClass("kid1") and machine:state() == RoundState.ClassSelect)
-			assert(machine:closeClass() and machine:state() == RoundState.Lobby)
-			assert(machine:closeClass() == false, "double close must be denied")
+			assert(machine:closeClass("kid1") and machine:state() == RoundState.Lobby)
+			assert(machine:closeClass("kid1") == false, "double close must be denied")
 		end,
 	},
 	{
@@ -308,6 +308,138 @@ return {
 			machine:cancelCountdown()
 			assert(machine:participant("late") ~= nil, "queued player joins lobby after cancel")
 			assert(#machine:queueSpectators() == 0)
+		end,
+	},
+	{
+		name = "join during Playing becomes QueueSpectator and is admitted after end",
+		run = function()
+			local clock = { value = 0 }
+			local machine = newMachine(clock)
+			machine:enterLobby("kid1")
+			machine:setReady("kid1", true)
+			clock.value = 15
+			machine:finishCountdown()
+			machine:revealDone()
+			local ok, reason = machine:enterLobby("late")
+			assert(ok and reason == "QueueSpectator")
+			local botOk, botReason = machine:enterLobby("bot-late", true)
+			assert(botOk and botReason == "QueueSpectator")
+			machine:endRound("win")
+			local bot = machine:participant("bot-late")
+			assert(bot ~= nil and bot.isBot == true, "queued bot keeps bot identity after admit")
+			assert(machine:participant("late") ~= nil)
+			assert(#machine:queueSpectators() == 0)
+		end,
+	},
+	{
+		name = "T-FLOW-016 ended cannot softlock when end screen empties",
+		run = function()
+			local clock = { value = 0 }
+			local machine = newMachine(clock)
+			machine:enterLobby("kid1")
+			machine:enterLobby("kid2")
+			machine:setReady("kid1", true)
+			machine:setReady("kid2", true)
+			clock.value = 15
+			machine:finishCountdown()
+			machine:revealDone()
+			assert(machine:endRound("win") and machine:state() == RoundState.Ended)
+			machine:removePlayer("kid1")
+			machine:removePlayer("kid2")
+			assert(machine:state() ~= RoundState.Ended, "Ended terkunci: " .. machine:state())
+			local ok, reason = machine:enterLobby("kid3")
+			assert(ok, "kid3 cannot enter after end screen emptied: " .. tostring(reason))
+		end,
+	},
+	{
+		name = "T-FLOW-017 no humans in ReadyGate returns to Lobby",
+		run = function()
+			local machine = newMachine({ value = 0 })
+			machine:enterLobby("bot1", true)
+			machine:enterLobby("kid1")
+			machine:enterLobby("kid2")
+			machine:setReady("kid1", true)
+			assert(machine:state() == RoundState.ReadyGate)
+			machine:removePlayer("kid2")
+			machine:removePlayer("kid1")
+			assert(machine:state() ~= RoundState.ReadyGate, "ReadyGate terkunci: " .. machine:state())
+			local ok, reason = machine:enterLobby("kid3")
+			assert(ok, "kid3 rejected: " .. tostring(reason))
+		end,
+	},
+	{
+		name = "T-FLOW-018 role is not predictable from join order",
+		run = function()
+			local found = {}
+			for seed = 1, 40 do
+				local state = seed * 31 + 7
+				local clock = { value = 0 }
+				local machine = RoundStateMachine.new({
+					now = function()
+						return clock.value
+					end,
+					roundState = RoundState,
+					random = function(n)
+						state = (state * 48271) % 2147483647
+						return state % n + 1
+					end,
+				})
+				machine:enterLobby("alice")
+				machine:enterLobby("bob")
+				machine:setReady("alice", true)
+				machine:setReady("bob", true)
+				clock.value = 15
+				assert(machine:finishCountdown())
+				local a = machine:rolePayloadFor("alice")
+				local b = machine:rolePayloadFor("bob")
+				assert(a and b and ((a.role == "Neighbor") ~= (b.role == "Neighbor")))
+				local who = if a.role == "Neighbor" then "alice" else "bob"
+				found[who] = (found[who] or 0) + 1
+			end
+			assert(found.alice and found.bob, "one player never becomes Neighbor: oracle")
+		end,
+	},
+	{
+		name = "T-FLOW-019 reveal with no humans never enters Playing",
+		run = function()
+			local clock = { value = 0 }
+			local machine = newMachine(clock)
+			machine:enterLobby("kid1")
+			machine:setReady("kid1", true)
+			clock.value = 15
+			assert(machine:finishCountdown())
+			assert(machine:state() == RoundState.RoleReveal)
+			machine:removePlayer("kid1")
+			assert(machine:state() ~= RoundState.Playing)
+			assert(machine:revealDone() == false)
+			assert(machine:state() ~= RoundState.Playing)
+		end,
+	},
+	{
+		name = "T-FLOW-021 only opener can close class card",
+		run = function()
+			local machine = newMachine({ value = 0 })
+			machine:enterLobby("kid1")
+			machine:enterLobby("kid2")
+			assert(machine:openClass("kid1") and machine:state() == RoundState.ClassSelect)
+			local ok, reason = machine:closeClass("kid2")
+			assert(ok == false and type(reason) == "string", "non-opener close must be denied")
+			assert(machine:state() == RoundState.ClassSelect)
+			assert(machine:closeClass() == false, "close without id must be denied")
+			assert(machine:closeClass("kid1") and machine:state() == RoundState.Lobby)
+		end,
+	},
+	{
+		name = "T-FLOW-020 class select released when opener leaves",
+		run = function()
+			local machine = newMachine({ value = 0 })
+			machine:enterLobby("bot1", true)
+			machine:enterLobby("kid1")
+			assert(machine:openClass("kid1") and machine:state() == RoundState.ClassSelect)
+			machine:removePlayer("kid1")
+			assert(machine:state() ~= RoundState.ClassSelect, "ClassSelect terkunci: " .. machine:state())
+			local ok, reason = machine:enterLobby("kid3")
+			assert(ok, "kid3 rejected: " .. tostring(reason))
 		end,
 	},
 }

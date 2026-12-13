@@ -1,10 +1,10 @@
 # State
 
-Round terakhir: 3
-Area aktif: Playtest flow client dan map runtime
-Stage aktif: 7 Test (30 test lulus, Rojo build lulus, .rbxlx ada). Audit POV menunggu Studio playtest Owner.
-Blocker: image generation (403 cx/gpt-image, 429 gemini image, provider 9Router sedang tidak tersedia). Concept image C1-C4 tertunda. Kerja teks dan kode tidak terblokir.
-Rencana putaran berikut: loop 20x sampai 12.30. Putaran 4 bereskan STATE, round log 002/003, lalu audit POV client dan map runtime, gameplay kunci dan basement, bot stub, dan visual HD awal.
+Round terakhir: 5
+Area aktif: Audit POV client dan map runtime statis. Fix client R5-03 masuk, temuan besar HUD penuh, kamera, ClassSelect, anti-ghosting, mobile ditunda sampai screenshot.
+Stage aktif: 8 Audit POV statis menunggu Studio playtest Owner. Gate lokal: 39 test lulus dan Rojo build lulus (`ScaryNeighbor.rbxlx` 49844 byte). Gate lokal bukan bukti visual bagus atau enak dimainkan.
+Blocker: image generation (403 cx/gpt-image, 429 gemini image, provider 9Router sedang tidak tersedia). Concept image C1-C4 tertunda. Kerja teks dan kode tidak terblokir. Screenshot Studio per state plus POV ponsel dan desktop menunggu Owner (MAN-R5-01 di `loop/MAN_QUESTIONS.md`).
+Rencana putaran berikut: putaran 6 PLAN untuk ClassSelect per pemain vs global, HUD matrix penuh, dan kamera per state, atau Owner screenshot dulu lalu polish map dari bukti pandang. Jangan poles map atau HUD penuh sebelum screenshot. Jangan menyatakan fitur selesai sebelum bukti Studio ada.
 
 ## Sesi playtest 2026-12-13
 
@@ -24,5 +24,7 @@ Rencana putaran berikut: loop 20x sampai 12.30. Putaran 4 bereskan STATE, round 
 ## Catatan
 
 - P0 selesai: loop engine terpasang. Kurasi skills selesai. Visual PRD ada di `docs/design/visual-prd.md`.
-- Round 2: fondasi implementasi flow (Rojo scaffold, shared contracts, server state machine, 30 test). Round 3: server driver tick, fix Ended tanpa manusia, cleanup EventBus.
+- Round 2: fondasi implementasi flow (Rojo scaffold, shared contracts, server state machine, 30 test). Round 3: server driver tick, fix Ended tanpa manusia, cleanup EventBus. Round 4: paket playtest (client UI, map runtime, .rbxlx). Sesi lanjutan setelah restart: tambah test regresi BLOCKER menjadi 38 test, buat round log 002 dan 003 yang hilang. Round 5: audit POV statis (stage 8), fix closeClass hanya opener (T-FLOW-021, 39 test), timer Countdown client, fallback role jujur, `.luaurc` tambah globals Roblox.
 - Timeout pada round driver 1 (20261213-021423). Periksa `loop/logs/round-20261213-021423.out.log`.
+- StyLua masih melaporkan diff format pada `Main.server.luau` dan `RoundStateMachine.luau` dari kerja playtest sebelum restart. Belum diformat ulang agar tidak menabrak kerja sesi playtest. Agenda format terpisah.
+- Timeout pada round driver 1 (20261213-113021). Periksa D:\Programming\Scary Neighbor\loop\logs\round-20261213-113021.out.log.

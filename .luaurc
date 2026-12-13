@@ -1,4 +1,18 @@
 {
 	"languageMode": "nonstrict",
-	"globals": ["game", "script", "workspace", "task", "Instance", "Enum", "warn", "tick"]
+	"globals": [
+		"game",
+		"script",
+		"workspace",
+		"task",
+		"Instance",
+		"Enum",
+		"warn",
+		"tick",
+		"Color3",
+		"Vector2",
+		"Vector3",
+		"UDim2",
+		"TextButton"
+	]
 }

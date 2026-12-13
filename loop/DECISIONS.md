@@ -72,3 +72,28 @@ Alasan: mencegah double job, tabrakan nama (overlap nama hanya 12), dan noise de
 Dampak: `sn-roblox-studio` baru. `sn-luau-roblox`, `sn-audit-qa`, `sn-ui-ux`, `sn-game-design`, `sn-loop-protocol` diperkaya. Tabel routing skill ditambahkan ke `AGENTS.md` agar pemuatan deterministik.
 Pemutus: orchestrator berdasarkan arahan Owner untuk mengaudit dan mengimplementasikan dengan logika yang tidak bertabrakan.
 
+## 2026-12-13 - Softlock guard berbasis manusia, bukan roster
+
+Konteks: audit QA round 2 menemukan Ended terkunci saat end screen kosong, ReadyGate dan ClassSelect terkunci saat manusia terakhir keluar tetapi bot tetap ada, dan RoleReveal kosong bisa masuk Playing.
+Pilihan: hitung manusia untuk settle room, ClassSelect dilepas saat pembuka keluar, Ended ditinggalkan bila tidak ada manusia yang bisa bertindak, RoleReveal tanpa manusia tidak pernah masuk Playing.
+Alasan: roster berisi bot bukan bukti ada manusia yang bisa melanjutkan ronde. AC-05 melarang softlock pada roster kosong dan semua spectator.
+Dampak: `RoundStateMachine.luau` (`settleEmptyRoom`, `leaveEndedIfUnreachable`, `_classOpener`), test T-FLOW-014, 016, 017, 019, 020.
+Pemutus: orchestrator dari audit QA, tetap bisa diubah Owner lewat playtest.
+
+## 2026-12-13 - Role acak dengan seed server, manusia didahulukan
+
+Konteks: assignment deterministik membuat manusia pertama selalu Neighbor, bocor lewat urutan roster publik.
+Pilihan: Park-Miller LCG terinjeksi (`seededRandom`), Neighbor selalu manusia bila ada manusia, seed tidak pernah masuk payload publik atau privat.
+Alasan: identitas Neighbor tidak boleh bisa diprediksi dari payload publik (AC-06, AC-20).
+Dampak: `defaultAssignRoles` menerima fungsi random, test T-FLOW-018 membuktikan distribusi atas 40 seed.
+Pemutus: orchestrator dari audit QA.
+
+## 2026-12-13 - Audit POV statis round 5, fix deterministik saja
+
+Konteks: putaran 4 sudah punya client playtest panel dan map runtime, tetapi belum ada audit POV dari kode. PRD round 5 di `docs/design/audit-pov-prd-round5.md` kunci scope audit statis dulu.
+Opsi: (A) poles map dan HUD penuh sekarang dari koordinat saja, (B) rombak ClassSelect jadi per pemain sekarang, (C) audit statis client dan map, fix hanya deterministik R5-03 di client, temuan besar ditunda sampai screenshot Studio. Opsi A dan B ditolak untuk round ini.
+Pilihan: C.
+Alasan: panel tengah, kamera absen, ClassSelect global, dan map basement tertutup adalah keputusan desain dan bukti pandang. Poles buta dari angka koordinat mengulang kesalahan v0.7. Fix R5-03 cukup dari kode: `countdownText()` tanpa render penuh, `b.Active = false` sebelum fire, notice clear hanya bila state berubah, fallback role teks menunggu.
+Dampak: file baru `docs/design/audit-client-pov-round5.md` dan `docs/design/audit-map-pov-round5.md`. QA verdict tidak ada P0 atau P1 baru dari fix, P2 baru tombol mati jalur budget server, kunci per tombol, notice burst. MAN-R5-01 screenshot Studio jadi penentu polish berikutnya.
+Pemutus: orchestrator (asumsi di bawah Plan Lock round 5), keputusan ClassSelect QA-06 tetap milik Owner.
+

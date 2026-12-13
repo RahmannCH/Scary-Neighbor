@@ -16,3 +16,16 @@ Pelajaran yang bisa dipakai ulang. Dedupe tiap putaran. Buang yang basi.
 - Kritik anti-slop sebelum Plan Lock menemukan tabrakan aturan yang tidak terlihat saat outline (capsule vs larangan objective permanen, feed vs notify).
 - Nama state harus satu kanonik untuk server, client, HUD, dan test. Alias nama cepat berubah jadi dua sumber kebenaran.
 - Angka UI dalam px tanpa kondisi viewport adalah presisi palsu. Hitung dari min(viewportWidth, viewportHeight) lalu clamp.
+- Timer client dari snapshot `endsAt` membeku bila client hanya render saat remote datang. Client perlu tick lokal khusus state bertimer (Countdown), bukan berharap broadcast baru.
+- Fallback teks role seperti "Kid" saat payload privat belum tiba mengklaim role palsu. Tampilkan "menunggu" agar tidak menyesatkan POV.
+- Intent global (tutup kartu kelas, dst) harus dibatasi pemilik aksi, bukan pemain mana pun. Tanpa batas pemilik, satu pemain bisa griefing layar semua orang.
+- `luau-analyze` CLI tidak mengenal tipe Roblox (Vector3, Color3). Tambah ke `.luaurc` globals mengurangi noise, tapi "unknown type" tersisa adalah batas tool, bukan bukti kode salah. Verifikasi tipe tetap dari Rojo build plus playtest.
+- State machine murni tanpa driver server adalah ronde yang tidak pernah jalan. Setiap transisi berbasis waktu wajib punya pemanggil nyata di server dan test.
+- Softlock sembunyi di state pengecualian: Ended saat end screen kosong, ReadyGate dan ClassSelect saat manusia terakhir keluar sementara bot tetap ada, RoleReveal saat semua manusia keluar. Uji kasus roster kosong secara eksplisit.
+- Urutan join tidak boleh menentukan role. Neighbor acak dengan seed server yang tidak pernah dikirim, dan manusia selalu didahulukan dibanding bot.
+- EventBus dedupe harus membebaskan key setelah drain, dan unsubscribe harus mencari berdasarkan referensi, bukan index. Index bergeser diam-diam saat subscriber sebelumnya dilepas.
+- Guard payload berbasis nama field saja tidak cukup. Nilai role bisa lolos lewat field netral. Validasi bentuk dan nilai tetap agenda audit berikutnya.
+- Server restart di tengah sesi bisa memotong delegasi subagent. Verifikasi hasil dari git log dan file, bukan dari ingatan sesi.
+- Tick label tanpa rebuild tombol: countdown dan timer sejenis cukup tulis `body.Text` dari snapshot, jangan panggil render penuh yang Destroy tombol tiap detik. Tap hilang tepat saat tombol mati adalah bug nyata.
+- Matikan instance tombol klik (`Active = false`) sebelum fire intent. Render berikutnya bangun instance baru yang aktif, jadi kunci lepas otomatis tanpa timer dan tanpa status macet lintas render.
+- Audit statis wajib label dugaan dan pisah patch disk belum commit dari kerja round. Angka koordinat dan hitungan UDim bukan bukti render. Patch sesi sebelum yang belum commit jangan diklaim sebagai hasil round berjalan.

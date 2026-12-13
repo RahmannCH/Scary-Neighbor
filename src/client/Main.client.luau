@@ -126,6 +126,15 @@ local function queueLines(): string
 	return "\nMenunggu ronde berikutnya: " .. #queue .. " pemain."
 end
 
+local function countdownText(): string
+	local endsAt = tonumber(snapshot.countdownEndsAt) or 0
+	if endsAt <= 0 then
+		return rosterLines() .. "\n\nMenghitung mundur..."
+	end
+	local remain = math.max(0, math.ceil(endsAt - os.clock()))
+	return rosterLines() .. "\n\nMulai dalam " .. remain .. " detik. Gerak dibatasi."
+end
+
 local pendingButtons: { TextButton } = {}
 
 local function clearPending()
@@ -156,6 +165,7 @@ local function addButton(text: string, color: Color3, isPrimary: boolean, intent
 	b.Text = text
 	b.Parent = panel
 	b.Activated:Connect(function()
+		b.Active = false
 		fire(intent)
 	end)
 	table.insert(pendingButtons, b)
@@ -198,21 +208,23 @@ local function render()
 			addButton("Lihat Kelas", TEAL, false, "OpenClassCard", 12)
 		end
 	elseif state == "Countdown" then
-		local endsAt = tonumber(snapshot.countdownEndsAt) or 0
-		local remain = math.max(0, math.ceil(endsAt - os.clock()))
-		body.Text = rosterLines() .. "\n\nMulai dalam " .. remain .. " detik. Gerak dibatasi."
+		body.Text = countdownText()
 		addButton("Batal Siap", DANGER, true, "Unready", 66)
 	elseif state == "RoleReveal" then
-		local role = tostring(privatePayload.role or "Kid")
-		local className = tostring(privatePayload.className or "")
-		local objective = tostring(privatePayload.objective or "")
-		body.Text = role
-			.. (className ~= "" and " - " .. className or "")
-			.. "\n\n"
-			.. objective
-			.. "\n\nKamu boleh bergerak pelan. Sprint mati sampai Playing."
+		if not privatePayload.role then
+			body.Text = "Menunggu role..."
+		else
+			local role = tostring(privatePayload.role)
+			local className = tostring(privatePayload.className or "")
+			local objective = tostring(privatePayload.objective or "")
+			body.Text = role
+				.. (className ~= "" and " - " .. className or "")
+				.. "\n\n"
+				.. objective
+				.. "\n\nKamu boleh bergerak pelan. Sprint mati sampai Playing."
+		end
 	elseif state == "Playing" then
-		local role = tostring(privatePayload.role or "Kid")
+		local role = tostring(privatePayload.role or "Role belum diterima")
 		local objective = tostring(privatePayload.objective or "")
 		body.Text = role
 			.. "\n"
@@ -249,11 +261,25 @@ publicState.OnClientEvent:Connect(function(nextSnapshot: any)
 	if type(nextSnapshot) ~= "table" then
 		return
 	end
+	local prevState = tostring(snapshot.state or "MainMenu")
 	snapshot = nextSnapshot
+	if tostring(snapshot.state or "MainMenu") ~= prevState then
+		noticeText = ""
+	end
 	if snapshot.state ~= "RoleReveal" and snapshot.state ~= "Playing" then
 		privatePayload = {}
 	end
 	render()
+end)
+
+-- Countdown timer is derived from snapshot endsAt, so refresh the label without a new remote.
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if tostring(snapshot.state or "") == "Countdown" then
+			body.Text = countdownText()
+		end
+	end
 end)
 
 render()

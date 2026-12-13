@@ -175,7 +175,7 @@ local function applyIntent(player, intent: string): (boolean, string)
 	elseif intent == "OpenClassCard" then
 		return machine:openClass(id)
 	elseif intent == "CloseClass" then
-		return machine:closeClass()
+		return machine:closeClass(id)
 	elseif intent == "Ready" then
 		return machine:setReady(id, true)
 	elseif intent == "Unready" then
