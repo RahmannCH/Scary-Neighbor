@@ -4,6 +4,100 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+
+Lighting.ClockTime = 0.2
+Lighting.GeographicLatitude = 45
+Lighting.Ambient = Color3.fromRGB(13, 15, 31)
+Lighting.OutdoorAmbient = Color3.fromRGB(20, 23, 36)
+Lighting.FogColor = Color3.fromRGB(18, 23, 41)
+Lighting.FogStart = 40
+Lighting.FogEnd = 220
+
+local function part(name: string, size: Vector3, pos: Vector3, color: Color3, collide: boolean?)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.CanCollide = collide ~= false
+	p.Size = size
+	p.Position = pos
+	p.Color = color
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = Workspace
+	return p
+end
+
+local oldMap = Workspace:FindFirstChild("SNMap")
+if oldMap then
+	oldMap:Destroy()
+end
+local map = Instance.new("Folder")
+map.Name = "SNMap"
+map.Parent = Workspace
+
+local function mpart(name: string, size: Vector3, pos: Vector3, color: Color3, collide: boolean?)
+	local p = part(name, size, pos, color, collide)
+	p.Parent = map
+	return p
+end
+
+mpart("Baseplate", Vector3.new(160, 1, 160), Vector3.new(0, -0.5, 0), Color3.fromRGB(28, 38, 28))
+mpart("LobbyPorch", Vector3.new(40, 1, 10), Vector3.new(0, 0.55, 24), Color3.fromRGB(82, 61, 43))
+mpart("HouseFoundation", Vector3.new(57, 1, 45), Vector3.new(0, 0.55, -4), Color3.fromRGB(71, 69, 64))
+mpart("FoyerFloor", Vector3.new(18, 1, 22), Vector3.new(-13, 1.05, 6), Color3.fromRGB(107, 77, 48))
+mpart("LivingFloor", Vector3.new(20, 1, 22), Vector3.new(14, 1.05, 6), Color3.fromRGB(97, 66, 46))
+mpart("BasementDoor", Vector3.new(6, 7, 1), Vector3.new(0, 4.6, -12), Color3.fromRGB(41, 56, 51))
+mpart("BasementPit", Vector3.new(17, 1, 15), Vector3.new(0, -9.5, -20), Color3.fromRGB(31, 41, 36))
+mpart("FrontWallLeft", Vector3.new(24, 10, 1), Vector3.new(-16.5, 6, 18.5), Color3.fromRGB(92, 61, 48))
+mpart("FrontWallRight", Vector3.new(24, 10, 1), Vector3.new(16.5, 6, 18.5), Color3.fromRGB(92, 61, 48))
+mpart("FrontWallTop", Vector3.new(9, 3, 1), Vector3.new(0, 9.5, 18.5), Color3.fromRGB(92, 61, 48))
+mpart("BackWall", Vector3.new(57, 10, 1), Vector3.new(0, 6, -26.5), Color3.fromRGB(84, 56, 46))
+mpart("LeftWall", Vector3.new(1, 10, 45), Vector3.new(-28.5, 6, -4), Color3.fromRGB(84, 56, 46))
+mpart("RightWall", Vector3.new(1, 10, 45), Vector3.new(28.5, 6, -4), Color3.fromRGB(84, 56, 46))
+mpart("Roof", Vector3.new(60, 1, 48), Vector3.new(0, 11.5, -4), Color3.fromRGB(33, 36, 46))
+mpart("HedgeFront", Vector3.new(56, 5.2, 2), Vector3.new(0, 3.1, 54), Color3.fromRGB(26, 51, 28))
+
+local spawn = Instance.new("SpawnLocation")
+spawn.Name = "LobbySpawn"
+spawn.Anchored = true
+spawn.Size = Vector3.new(24, 1, 24)
+spawn.Position = Vector3.new(0, 0.6, 42)
+spawn.Color = Color3.fromRGB(89, 69, 48)
+spawn.AllowTeamChangeOnTouch = false
+spawn.Enabled = true
+spawn.Duration = 0
+spawn.Neutral = true
+spawn.TopSurface = Enum.SurfaceType.Smooth
+spawn.BottomSurface = Enum.SurfaceType.Smooth
+spawn.Parent = map
+
+local lantern = mpart(
+	"LobbyLantern",
+	Vector3.new(1, 1, 1),
+	Vector3.new(0, 4, 42),
+	Color3.fromRGB(255, 205, 112),
+	false
+)
+local lanternLight = Instance.new("PointLight")
+lanternLight.Color = Color3.fromRGB(255, 205, 112)
+lanternLight.Brightness = 2
+lanternLight.Range = 32
+lanternLight.Parent = lantern
+
+local basementGlow = mpart(
+	"BasementGlow",
+	Vector3.new(1, 1, 1),
+	Vector3.new(0, -3, -20),
+	Color3.fromRGB(115, 242, 204),
+	false
+)
+local basementLight = Instance.new("PointLight")
+basementLight.Color = Color3.fromRGB(115, 242, 204)
+basementLight.Brightness = 1.2
+basementLight.Range = 26
+basementLight.Parent = basementGlow
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local StateNames = require(Shared.StateNames)

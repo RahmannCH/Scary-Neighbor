@@ -1,10 +1,17 @@
 # State
 
-Round terakhir: 1
-Area aktif: Flow menu, lobby, class select, ready, countdown, role reveal, playing HUD, ended, rematch
-Stage aktif: 5 Plan Lock (plan terkunci di `docs/design/flow-plan-lock.md`, belum ada kode)
+Round terakhir: 3
+Area aktif: Playtest flow client dan map runtime
+Stage aktif: 7 Test (30 test lulus, Rojo build lulus, .rbxlx ada). Audit POV menunggu Studio playtest Owner.
 Blocker: image generation (403 cx/gpt-image, 429 gemini image, provider 9Router sedang tidak tersedia). Concept image C1-C4 tertunda. Kerja teks dan kode tidak terblokir.
-Rencana putaran berikut: stage 6 Implement untuk flow. Scaffold Rojo, shared contract (enum state, tipe payload publik dan privat, event bus dedupe), server round state machine, test T-FLOW lebih dulu.
+Rencana putaran berikut: loop 20x sampai 12.30. Putaran 4 bereskan STATE, round log 002/003, lalu audit POV client dan map runtime, gameplay kunci dan basement, bot stub, dan visual HD awal.
+
+## Sesi playtest 2026-12-13
+
+- Mulai loop: 11.20 WITA. Batas loop: 12.30 WITA.
+- Paket playtest: `ScaryNeighbor.rbxlx` di root proyek, client `src/client/Main.client.luau`, map runtime dibangun server di `Main.server.luau`.
+- Catatan Rojo: project file dengan node Part di Workspace ditolak Rojo 7.7.1 di mesin ini (Failed to deserialize JSON). Map dibuat runtime oleh server sebagai gantinya. Jangan taruh Part di `default.project.json`.
+- Catatan project file: line ending harus LF, bukan CRLF, setelah python dump atau edit PowerShell. Git checkout versi LF bekerja normal.
 
 ## Sesi 8 jam
 
@@ -17,5 +24,5 @@ Rencana putaran berikut: stage 6 Implement untuk flow. Scaffold Rojo, shared con
 ## Catatan
 
 - P0 selesai: loop engine terpasang. Kurasi skills selesai. Visual PRD ada di `docs/design/visual-prd.md`.
-- Status matrix masih stage awal. Diisi oleh putaran.
-- Timeout pada round driver 1 (20261213-021423). Periksa D:\Programming\Scary Neighbor\loop\logs\round-20261213-021423.out.log.
+- Round 2: fondasi implementasi flow (Rojo scaffold, shared contracts, server state machine, 30 test). Round 3: server driver tick, fix Ended tanpa manusia, cleanup EventBus.
+- Timeout pada round driver 1 (20261213-021423). Periksa `loop/logs/round-20261213-021423.out.log`.
