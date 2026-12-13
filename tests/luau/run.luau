@@ -4,6 +4,7 @@ local SUITE = {
 	"flow_test",
 	"event_bus_test",
 	"hud_matrix_test",
+	"payload_test",
 }
 
 local passed, failed = 0, 0

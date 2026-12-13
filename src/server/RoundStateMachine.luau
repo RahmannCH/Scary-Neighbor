@@ -30,22 +30,12 @@ export type Options = {
 	random: ((n: number) -> number)?,
 }
 
--- Park-Miller LCG for CLI only; seed is a call counter, never clock or roundId.
-local function fallbackRandom(): (number) -> number
-	local calls = 0
-	return function(n: number): number
-		calls += 1
-		local state = (calls * 16807) % 2147483647
-		return state % n + 1
-	end
-end
-
 -- Neighbor is always a human when one exists, never a bot, and never decided by join order.
 local function defaultAssignRoles(
 	participants: { Participant },
 	roundId: number,
 	random: ((number) -> number)?
-): { [string]: any }
+): { [string]: any }?
 	local humans = {}
 	for _, participant in participants do
 		if not participant.isBot then
@@ -54,7 +44,10 @@ local function defaultAssignRoles(
 	end
 	local neighborId = nil
 	if #humans > 0 then
-		local pick = random and random(#humans) or (roundId - 1) % #humans + 1
+		if not random then
+			return nil
+		end
+		local pick = random(#humans)
 		neighborId = humans[math.clamp(pick, 1, #humans)]
 	end
 	local roles: { [string]: any } = {}
@@ -398,8 +391,12 @@ function RoundStateMachine.finishCountdown(self: any): (boolean, string)
 		cancelCountdown(self)
 		return false, "no humans"
 	end
-	local random = self._random or fallbackRandom()
-	self._roles = self._assignRoles(participantsInOrder(self), self._roundId, random)
+	local roles = self._assignRoles(participantsInOrder(self), self._roundId, self._random)
+	if roles == nil then
+		cancelCountdown(self)
+		return false, "assign failed"
+	end
+	self._roles = roles
 	self._countdownEndsAt = nil
 	self._revealEndsAt = self._now() + self._revealSeconds
 	self._state = self._states.RoleReveal

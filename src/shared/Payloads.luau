@@ -24,20 +24,53 @@ local PRIVATE_PAYLOADS = table.freeze({
 	OwnSelection = { "className" },
 })
 
-local function findForbidden(value: any, path: string): string?
+-- ponytail: salinan beku ROUND_STATES dari StateNames.RoundState kanonik, drift dijaga payload_test T-PAY-009, migrasi ClassSelect wajib update keduanya.
+local ROUND_STATES: { [string]: boolean } = table.freeze({
+	MainMenu = true,
+	Lobby = true,
+	ClassSelect = true,
+	ReadyGate = true,
+	Countdown = true,
+	RoleReveal = true,
+	Playing = true,
+	Ended = true,
+})
+
+local MAX_STRUCTURE_DEPTH = 8
+local MAX_STRUCTURE_VISITS = 1024
+
+local function findForbidden(
+	value: any,
+	path: string,
+	depth: number,
+	seen: { [any]: boolean },
+	budget: { count: number }
+): string?
 	if type(value) ~= "table" then
 		return nil
 	end
+	if depth > MAX_STRUCTURE_DEPTH then
+		return path
+	end
+	if seen[value] then
+		return path
+	end
+	budget.count += 1
+	if budget.count > MAX_STRUCTURE_VISITS then
+		return path
+	end
+	seen[value] = true
 	for key, child in value do
 		local childPath = path .. "." .. tostring(key)
 		if type(key) == "string" and FORBIDDEN_FIELDS[key] then
 			return childPath
 		end
-		local nested = findForbidden(child, childPath)
+		local nested = findForbidden(child, childPath, depth + 1, seen, budget)
 		if nested then
 			return nested
 		end
 	end
+	seen[value] = nil
 	return nil
 end
 
@@ -61,53 +94,121 @@ local GATE_FIELDS: { [string]: boolean } = {
 	humanCount = true,
 }
 
-local SECRET_TOKENS: { [string]: boolean } = {
-	Neighbor = true,
-	Kid = true,
-	Scout = true,
+local FORBIDDEN_ROSTER_NAMES: { [string]: boolean } = {
+	neighbor = true,
+	kid = true,
+	scout = true,
+	detective = true,
+	bagger = true,
+	brave = true,
+	leader = true,
 }
+
+local function isValidRosterName(name: any): boolean
+	if type(name) ~= "string" then
+		return false
+	end
+	local length = #name
+	if length < 1 or length > 64 then
+		return false
+	end
+	if string.find(name, "[^%w_%-%.]") then
+		return false
+	end
+	if FORBIDDEN_ROSTER_NAMES[string.lower(name)] then
+		return false
+	end
+	return true
+end
+
+local function isIntegerInRange(value: any, min: number, max: number): boolean
+	return type(value) == "number"
+		and value == value
+		and value ~= math.huge
+		and value ~= -math.huge
+		and value == math.floor(value)
+		and value >= min
+		and value <= max
+end
+
+local function rosterDenseCount(roster: any): number?
+	local count = 0
+	for index in roster do
+		if type(index) ~= "number" or index ~= index or index ~= math.floor(index) or index < 1 then
+			return nil
+		end
+		count += 1
+		if count > 64 then
+			return nil
+		end
+	end
+	for index = 1, count do
+		if roster[index] == nil then
+			return nil
+		end
+	end
+	return count
+end
 
 -- Denylist stays second layer: a future field named role still fails even if shape code changes.
 local function assertPublic(payload: any): (boolean, string?)
 	if type(payload) ~= "table" then
 		return false, "payload must be a table"
 	end
-	local forbidden = findForbidden(payload, "payload")
+	local forbidden = findForbidden(payload, "payload", 0, {}, { count = 0 })
 	if forbidden then
 		return false, forbidden
 	end
-	if type(payload.state) ~= "string" then
-		return false, "payload.state must be a string"
-	end
-	if type(payload.roundId) ~= "number" then
-		return false, "payload.roundId must be a number"
-	end
-	if type(payload.queueCount) ~= "number" then
-		return false, "payload.queueCount must be a number"
-	end
-	if payload.countdownEndsAt ~= nil and type(payload.countdownEndsAt) ~= "number" then
-		return false, "payload.countdownEndsAt must be a number or nil"
-	end
-	if type(payload.roster) ~= "table" then
-		return false, "payload.roster must be a table"
-	end
-	if type(payload.gate) ~= "table" then
-		return false, "payload.gate must be a table"
+	if
+		payload.state == nil
+		or payload.roundId == nil
+		or payload.roster == nil
+		or payload.queueCount == nil
+		or payload.gate == nil
+	then
+		return false, "payload missing required field"
 	end
 	for key in payload do
 		if type(key) ~= "string" or not SNAPSHOT_FIELDS[key] then
 			return false, "payload." .. tostring(key)
 		end
 	end
-	for index, entry in payload.roster do
-		if type(index) ~= "number" or type(entry) ~= "table" then
-			return false, "payload.roster"
+	if type(payload.state) ~= "string" or not ROUND_STATES[payload.state] then
+		return false, "payload.state"
+	end
+	if not isIntegerInRange(payload.roundId, 0, 2147483647) then
+		return false, "payload.roundId"
+	end
+	if not isIntegerInRange(payload.queueCount, 0, 64) then
+		return false, "payload.queueCount"
+	end
+	if payload.countdownEndsAt ~= nil then
+		local endsAt = payload.countdownEndsAt
+		if
+			type(endsAt) ~= "number"
+			or endsAt ~= endsAt
+			or endsAt == math.huge
+			or endsAt == -math.huge
+			or endsAt < 0
+			or endsAt >= 9007199254740992
+		then
+			return false, "payload.countdownEndsAt"
 		end
-		if type(entry.name) ~= "string" or type(entry.isBot) ~= "boolean" or type(entry.ready) ~= "boolean" then
+	end
+	if type(payload.roster) ~= "table" then
+		return false, "payload.roster must be a table"
+	end
+	local rosterCount = rosterDenseCount(payload.roster)
+	if rosterCount == nil then
+		return false, "payload.roster"
+	end
+	for index = 1, rosterCount do
+		local entry = payload.roster[index]
+		if type(entry) ~= "table" then
 			return false, "payload.roster entry shape"
 		end
-		if SECRET_TOKENS[entry.name] then
-			return false, "payload.roster entry name"
+		if not isValidRosterName(entry.name) or type(entry.isBot) ~= "boolean" or type(entry.ready) ~= "boolean" then
+			return false, "payload.roster entry shape"
 		end
 		for key in entry do
 			if type(key) ~= "string" or not ROSTER_FIELDS[key] then
@@ -115,13 +216,19 @@ local function assertPublic(payload: any): (boolean, string?)
 			end
 		end
 	end
-	if type(payload.gate.readyCount) ~= "number" or type(payload.gate.humanCount) ~= "number" then
-		return false, "payload.gate shape"
+	if type(payload.gate) ~= "table" then
+		return false, "payload.gate must be a table"
 	end
 	for key in payload.gate do
 		if type(key) ~= "string" or not GATE_FIELDS[key] then
 			return false, "payload.gate." .. tostring(key)
 		end
+	end
+	if not isIntegerInRange(payload.gate.readyCount, 0, 64) or not isIntegerInRange(payload.gate.humanCount, 0, 64) then
+		return false, "payload.gate shape"
+	end
+	if payload.gate.readyCount > payload.gate.humanCount then
+		return false, "payload.gate"
 	end
 	return true, nil
 end
@@ -170,6 +277,18 @@ assert(not assertPublic({
 	queueCount = 0,
 	gate = { readyCount = 1, humanCount = 1 },
 }))
+local badState = table.clone(validSnapshot)
+badState.state = "FakeState123"
+assert(not assertPublic(badState))
+local nanRound = table.clone(validSnapshot)
+nanRound.roundId = 0 / 0
+assert(not assertPublic(nanRound))
+local badName = table.clone(validSnapshot)
+badName.roster = { { name = "NEIGHBOR", isBot = false, ready = true } }
+assert(not assertPublic(badName))
+local cyclic: any = table.clone(validSnapshot)
+cyclic.self = cyclic
+assert(not assertPublic(cyclic))
 assert(assertRolePayload({ role = "Kid", className = "Scout" }))
 assert(not assertRolePayload({ className = "Scout" }))
 
@@ -177,6 +296,7 @@ return table.freeze({
 	PUBLIC_PAYLOADS = PUBLIC_PAYLOADS,
 	PRIVATE_PAYLOADS = PRIVATE_PAYLOADS,
 	FORBIDDEN_FIELDS = table.freeze(FORBIDDEN_FIELDS),
+	ROUND_STATES = ROUND_STATES,
 	assertPublic = assertPublic,
 	assertRolePayload = assertRolePayload,
 })

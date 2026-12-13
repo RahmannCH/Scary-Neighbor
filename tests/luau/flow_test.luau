@@ -7,11 +7,16 @@ local RoundStateMachine = require("../../src/server/RoundStateMachine")
 local RoundState = StateNames.RoundState
 
 local function newMachine(clock)
+	local seed = 12345
 	return RoundStateMachine.new({
 		now = function()
 			return clock.value
 		end,
 		roundState = RoundState,
+		random = function(n)
+			seed = (seed * 48271) % 2147483647
+			return seed % n + 1
+		end,
 	})
 end
 
@@ -479,24 +484,57 @@ return {
 			assert(neighborForced(2, 15) == "kid2")
 			assert(neighborForced(1, 9999) == "kid1", "finish clock must not move the pick")
 
-			-- No injection: CLI fallback still yields exactly one human Neighbor at any clock.
+			-- No injection: must fail closed to Lobby with no role at any clock.
 			for _, finishAt in { 15, 123456 } do
 				local clock = { value = 0 }
-				local machine = newMachine(clock)
+				local machine = RoundStateMachine.new({
+					now = function()
+						return clock.value
+					end,
+					roundState = RoundState,
+				})
 				machine:enterLobby("kid1")
 				machine:enterLobby("kid2")
 				machine:setReady("kid1", true)
 				machine:setReady("kid2", true)
+				assert(machine:state() == RoundState.Countdown)
 				clock.value = finishAt
+				local ok, reason = machine:finishCountdown()
+				assert(ok == false and type(reason) == "string" and #reason > 0)
+				assert(machine:state() == RoundState.Lobby, "no injection must cancel to Lobby")
+				assert(machine:rolePayloadFor("kid1") == nil)
+				assert(machine:rolePayloadFor("kid2") == nil)
+			end
+
+			-- Same injected machine: pick must move across consecutive rounds.
+			local clock = { value = 0 }
+			local machine = newMachine(clock)
+			machine:enterLobby("kid1")
+			machine:enterLobby("kid2")
+			local picks = {}
+			for round = 1, 10 do
+				machine:setReady("kid1", true)
+				machine:setReady("kid2", true)
+				assert(machine:state() == RoundState.Countdown)
+				clock.value += 15
 				assert(machine:finishCountdown())
 				local count = 0
 				for _, id in { "kid1", "kid2" } do
 					if machine:rolePayloadFor(id).role == "Neighbor" then
 						count += 1
+						picks[id] = (picks[id] or 0) + 1
 					end
 				end
 				assert(count == 1)
+				assert(machine:revealDone())
+				assert(machine:endRound("win"))
+				if round < 10 then
+					-- Majority rematch returns to Lobby and resets ready for next round.
+					assert(machine:rematch("kid1") and machine:rematch("kid2"))
+					assert(machine:state() == RoundState.Lobby)
+				end
 			end
+			assert(picks.kid1 and picks.kid2, "injected pick never moved across 10 rounds on same machine")
 		end,
 	},
 	{
@@ -556,6 +594,101 @@ return {
 				assert(fields == 3)
 			end
 			assert(Payloads.assertPublic(snapshot))
+		end,
+	},
+	{
+		name = "T-FLOW-025 injected seed distribution covers every human, never bot",
+		run = function()
+			local function neighborIdFor(seedValue, humanIds)
+				local seed = seedValue
+				local clock = { value = 0 }
+				local machine = RoundStateMachine.new({
+					now = function()
+						return clock.value
+					end,
+					roundState = RoundState,
+					random = function(n)
+						seed = (seed * 48271) % 2147483647
+						return seed % n + 1
+					end,
+				})
+				for _, id in humanIds do
+					machine:enterLobby(id)
+				end
+				machine:enterLobby("bot1", true)
+				for _, id in humanIds do
+					machine:setReady(id, true)
+				end
+				clock.value = 15
+				assert(machine:finishCountdown())
+				local found = nil
+				for _, id in humanIds do
+					local payload = machine:rolePayloadFor(id)
+					assert(payload and payload.role)
+					if payload.role == "Neighbor" then
+						assert(found == nil, "exactly one Neighbor")
+						found = id
+					end
+				end
+				local botPayload = machine:rolePayloadFor("bot1")
+				assert(botPayload and botPayload.role == "Kid", "bot must never be Neighbor")
+				assert(found ~= nil, "exactly one human Neighbor")
+				return found
+			end
+
+			local seen2 = {}
+			for seedValue = 1, 80 do
+				seen2[neighborIdFor(seedValue, { "kid1", "kid2" })] = true
+			end
+			assert(seen2.kid1 and seen2.kid2, "2-human seeds never covered both humans")
+
+			local seen5 = {}
+			for seedValue = 1, 120 do
+				seen5[neighborIdFor(seedValue, { "kid1", "kid2", "kid3", "kid4", "kid5" })] = true
+			end
+			for _, id in { "kid1", "kid2", "kid3", "kid4", "kid5" } do
+				assert(seen5[id], "5-human seeds never picked " .. id)
+			end
+		end,
+	},
+	{
+		name = "T-FLOW-026 internal failure reasonabsent from machine payloads",
+		run = function()
+			local clock = { value = 0 }
+			local machine = RoundStateMachine.new({
+				now = function()
+					return clock.value
+				end,
+				roundState = RoundState,
+			})
+			machine:enterLobby("kid1")
+			machine:enterLobby("kid2")
+			machine:setReady("kid1", true)
+			machine:setReady("kid2", true)
+			clock.value = 15
+			local ok, reason = machine:finishCountdown()
+			assert(ok == false and type(reason) == "string" and #reason > 0)
+			assert(machine:state() == RoundState.Lobby)
+			local stateAfter = machine:publicSnapshot().state
+			local _, badReason = machine:revealDone()
+			assert(type(badReason) == "string" and #badReason > 0)
+			for _, subject in { machine:publicSnapshot(), machine:rolePayloadFor("kid1"), machine:rolePayloadFor("kid2") } do
+				local function leaks(value)
+					if type(value) == "string" then
+						return value == reason or value == badReason
+					end
+					if type(value) == "table" then
+						for key, child in value do
+							if leaks(key) or leaks(child) then
+								return true
+							end
+						end
+					end
+					return false
+				end
+				assert(not leaks(subject), "internal reason reached a machine payload")
+			end
+			assert(machine:publicSnapshot().state == stateAfter)
 		end,
 	},
 }

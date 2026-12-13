@@ -33,3 +33,7 @@ Pelajaran yang bisa dipakai ulang. Dedupe tiap putaran. Buang yang basi.
 - Beda kecil kamera Kid lawan Neighbor menyamar adalah oracle. Zoom 16 lawan 17, FOV beda, animasi beda, semua harus sama persis. Paritas HUD dan kamera wajib assert di test, bukan niat.
 - HUD matrix V tidak berarti boleh dibangun sekarang. Pisah Fase A data nyata lawan Fase B butuh payload server dulu, per kelompok satu putaran kecil dengan bukti Studio terpisah. Slot HUD palsu dari data kosong adalah gameplay palsu.
 - Baseline test dan build round harus direproduksi mandiri orchestrator dengan perintah nyata, bukan percaya klaim dokumen round sebelum. Putaran 6: luau di path aftman luau-full, bukan PATH, 39 passed dan Rojo 49844 byte terverifikasi ulang.
+- Fallback random yang dibuat ulang tiap ronde selalu deterministik pick pertama. Bila fallback ada, counter dan generator wajib persisten per mesin di `new()`, bukan dibuat ulang per ronde.
+- Broadcast reject tanpa retry flag membuat desync permanen, bukan sampai tick berikut. Flag dirty plus retry tiap tick sampai sukses, hormati return di semua jalur.
+- Commit sesi lain di tengah putaran bisa masuk diam-diam. Verifikasi HEAD plus diff sebelum klaim diff putaran. Probe QA jangan sampai commit.
+- Allowlist bentuk kunci belum menutup domain nilai. Cek range, enum, dan tipe nilai juga, bukan hanya nama field.

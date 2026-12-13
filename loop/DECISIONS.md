@@ -106,3 +106,20 @@ Alasan: gate tidak boleh dibekukan satu pembaca kartu, jebakan non-opener hilang
 Dampak: plan di `docs/design/classselect-hud-camera-plan-round6.md`. Test baru terdaftar T-FLOW-101 sampai 112 belum ditulis. Keputusan Owner masih terbuka dan blokir Plan Lock penuh untuk resolver: konflik preferensi kelas boleh sama atau unik, kelas samaran Neighbor dari Kid hadir atau katalog penuh, UX auto unready, persistensi pilihan. Screenshot MAN-R5-01 tetap syarat HUD penuh, kamera final, polish map.
 Pemutus: orchestrator di bawah aturan loop putaran 6 PLAN. Keputusan resolver tetap milik Owner.
 
+## 2026-12-13 - Server deterministik dulu tanpa screenshot (putaran 7)
+
+Konteks: QA-05 urutan broadcast dan private, QA-08 guard payload nama field saja, QA-09 seed waktu plus roundId. Plan round 6 seksi 8 langkah 1 tandai tiket ini boleh jalan tanpa screenshot, ClassSelect dan HUD penuh dan kamera tetap ditahan MAN-R6 plus MAN-R5-01.
+Opsi: (A) poles HUD dan kamera dulu dari koordinat saja, (B) tiket deterministik server dulu tanpa screenshot, (C) tunggu screenshot untuk semua kerja. Orchestrator pilih B.
+Pilihan: B. `Random.new` inject dari Main.server, fallback CLI persisten per mesin di RoundStateMachine `new()`. `Payloads.assertPublic` allowlist bentuk PublicSnapshot persis plus denylist lapis dua plus tolak name token rahasia. `publicSnapshot` kirim `queueCount` saja, bukan queue id mentah. Semua jalur private-first konsisten, `broadcast()` return boolean, flag `publicDirty` retry tiap tick driver sampai sukses. Error intent ke client teks generik Indonesia, alasan internal hanya warn server.
+Alasan: tiga tiket ini murni deterministik dari kode dan test, tidak butuh pandang Studio. Bocor queue id, pick deterministik pertama, dan broadcast reject permanen adalah bug struktur yang bisa ditutup sekarang tanpa tebakan visual.
+Dampak: test T-FLOW-022/023/024, 42 passed 0 failed, Rojo 53015 byte exit 0. Audit QA verdict QA-05/08/09 tutup sebagian. P2 allowlist domain nilai, normalisasi name, payload siklik, rolePayloadFor stale tetap terbuka. ClassSelect per pemain, HUD penuh, kamera belum disentuh.
+Pemutus: orchestrator di bawah aturan loop putaran 7 BUILD. Keputusan resolver ClassSelect tetap milik Owner.
+
+## 2026-12-13 - P2 allowlist domain ditunda (putaran 7)
+
+Konteks: audit QA temukan allowlist bentuk kunci belum tutup domain nilai state, number, gate. Di luar diff minimal tiket QA-08 putaran ini.
+Pilihan: tunda ke putaran berikut, catat sebagai P2 terbuka. Tiket putaran 7 berhenti di allowlist bentuk plus denylist lapis dua.
+Alasan: diff minimal tiket deterministik, domain nilai butuh putaran kecil terpisah dengan acceptance criteria sendiri.
+Dampak: celah P2 tercatat di round-007 dan STATUS_MATRIX. Wajib ditutup sebelum Fase B HUD.
+Pemutus: orchestrator (asumsi di bawah Plan Lock round 6), bisa diubah Owner lewat audit berikutnya.
+

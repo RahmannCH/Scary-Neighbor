@@ -160,6 +160,9 @@ local function sendPrivate(player)
 	end
 end
 
+-- ponytail: public broadcast retry flag; retries in driver tick until success.
+local publicDirty = false
+
 local buckets: { [any]: { count: number, start: number } } = {}
 
 local function withinBudget(player): boolean
@@ -215,19 +218,34 @@ intents.OnServerEvent:Connect(function(player, intent: any)
 		privateState:FireClient(player, { key = "intent", text = "Aksi tidak bisa dilakukan sekarang." })
 	end
 	sendPrivate(player)
-	broadcast()
+	if broadcast() then
+		publicDirty = false
+	else
+		publicDirty = true
+		warn("intent broadcast rejected")
+	end
 end)
 
 Players.PlayerAdded:Connect(function(player)
 	-- Join lands in MainMenu. Only the EnterLobby intent puts a player in the lobby (R1).
 	sendPrivate(player)
-	broadcast()
+	if broadcast() then
+		publicDirty = false
+	else
+		publicDirty = true
+		warn("PlayerAdded broadcast rejected")
+	end
 end)
 
 Players.PlayerRemoving:Connect(function(player)
 	buckets[player] = nil
 	machine:removePlayer(idOf(player))
-	broadcast()
+	if broadcast() then
+		publicDirty = false
+	else
+		publicDirty = true
+		warn("PlayerRemoving broadcast rejected")
+	end
 end)
 
 for _, player in Players:GetPlayers() do
@@ -236,7 +254,12 @@ end
 for _, botId in BOT_IDS do
 	machine:enterLobby(botId, true)
 end
-broadcast()
+if broadcast() then
+	publicDirty = false
+else
+	publicDirty = true
+	warn("boot broadcast rejected")
+end
 
 -- Server driver: advances Countdown and RoleReveal on time. endRound stays a stub until a win condition exists.
 local DRIVER_TICK = 0.1
@@ -257,14 +280,16 @@ task.spawn(function()
 				advanced = machine:revealDone()
 			end
 		end
-		-- Broadcast on any state change, including a denied finish that cancelled or settled.
-		if machine:state() ~= state or advanced then
-			-- Private first, then broadcast, same as every other path. Not atomic: a rejected
-			-- broadcast after private leaves clients on the old public state until the next tick.
+		-- Broadcast on any state change, including a denied finish that cancelled or settled. Retries via publicDirty until success.
+		if machine:state() ~= state or advanced or publicDirty then
+			-- Private first, then broadcast, same as every other path. Private is idempotent on retry.
 			for _, player in Players:GetPlayers() do
 				sendPrivate(player)
 			end
-			if not broadcast() then
+			if broadcast() then
+				publicDirty = false
+			else
+				publicDirty = true
 				warn("driver broadcast rejected")
 			end
 		end
