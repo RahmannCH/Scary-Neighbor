@@ -1,10 +1,10 @@
 # State
 
-Round terakhir: 5
-Area aktif: Audit POV client dan map runtime statis. Fix client R5-03 masuk, temuan besar HUD penuh, kamera, ClassSelect, anti-ghosting, mobile ditunda sampai screenshot.
-Stage aktif: 8 Audit POV statis menunggu Studio playtest Owner. Gate lokal: 39 test lulus dan Rojo build lulus (`ScaryNeighbor.rbxlx` 49844 byte). Gate lokal bukan bukti visual bagus atau enak dimainkan.
-Blocker: image generation (403 cx/gpt-image, 429 gemini image, provider 9Router sedang tidak tersedia). Concept image C1-C4 tertunda. Kerja teks dan kode tidak terblokir. Screenshot Studio per state plus POV ponsel dan desktop menunggu Owner (MAN-R5-01 di `loop/MAN_QUESTIONS.md`).
-Rencana putaran berikut: putaran 6 PLAN untuk ClassSelect per pemain vs global, HUD matrix penuh, dan kamera per state, atau Owner screenshot dulu lalu polish map dari bukti pandang. Jangan poles map atau HUD penuh sebelum screenshot. Jangan menyatakan fitur selesai sebelum bukti Studio ada.
+Round terakhir: 6
+Area aktif: Plan Lock bersyarat ClassSelect per pemain, HUD matrix Fase A dan B, kamera per state di `docs/design/classselect-hud-camera-plan-round6.md`. PLAN round, kode belum disentuh.
+Stage aktif: 5 Plan Lock bersyarat. Builder ditahan sampai konflik kelas dan kelas samaran Neighbor diputus Owner dan MAN-R5-01 screenshot Studio masuk untuk HUD penuh dan kamera. Gate lokal round 6 terverifikasi mandiri: 39 test lulus, Rojo build 49844 byte. Gate lokal bukan bukti visual bagus atau enak dimainkan.
+Blocker: image generation (403 cx/gpt-image, 429 gemini image, provider 9Router sedang tidak tersedia). Concept image C1-C4 tertunda. Kerja teks dan kode tidak terblokir. Screenshot Studio per state plus POV ponsel dan desktop menunggu Owner (MAN-R5-01). Keputusan konflik resolver ClassSelect menunggu Owner (MAN-R6-01 dan MAN-R6-02).
+Rencana putaran berikut: putaran 7 Builder server deterministik bila Plan Lock teknisnya beres (validator allowlist QA-08, seed Random.new QA-09, urutan broadcast dan private QA-05), tanpa screenshot. Builder ClassSelect, HUD Fase A, dan kamera hanya sesudah Owner jawab MAN-R6 dan screenshot MAN-R5-01 masuk. Jangan poles map atau HUD penuh sebelum screenshot. Jangan menyatakan fitur selesai sebelum bukti Studio ada.
 
 ## Sesi playtest 2026-12-13
 
