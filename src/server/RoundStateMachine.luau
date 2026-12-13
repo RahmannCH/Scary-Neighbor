@@ -30,14 +30,12 @@ export type Options = {
 	random: ((n: number) -> number)?,
 }
 
--- Park-Miller LCG. Pure Luau so the CLI tests never need Roblox Random.
-local function seededRandom(seed: number): (number) -> number
-	local state = math.floor(seed) % 2147483647
-	if state <= 0 then
-		state += 2147483646
-	end
+-- Park-Miller LCG for CLI only; seed is a call counter, never clock or roundId.
+local function fallbackRandom(): (number) -> number
+	local calls = 0
 	return function(n: number): number
-		state = (state * 16807) % 2147483647
+		calls += 1
+		local state = (calls * 16807) % 2147483647
 		return state % n + 1
 	end
 end
@@ -400,10 +398,7 @@ function RoundStateMachine.finishCountdown(self: any): (boolean, string)
 		cancelCountdown(self)
 		return false, "no humans"
 	end
-	local random = self._random
-	if not random then
-		random = seededRandom(math.floor(self._now()) + self._roundId * 7919)
-	end
+	local random = self._random or fallbackRandom()
 	self._roles = self._assignRoles(participantsInOrder(self), self._roundId, random)
 	self._countdownEndsAt = nil
 	self._revealEndsAt = self._now() + self._revealSeconds
@@ -640,7 +635,7 @@ function RoundStateMachine.publicSnapshot(self: any): { [string]: any }
 		state = self._state,
 		roundId = self._roundId,
 		roster = roster,
-		queue = table.clone(self._queue),
+		queueCount = #self._queue,
 		gate = { readyCount = self._gate.readyCount, humanCount = self._gate.humanCount },
 		countdownEndsAt = self._countdownEndsAt,
 	}

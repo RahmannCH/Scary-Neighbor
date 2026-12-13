@@ -14,17 +14,9 @@ local FORBIDDEN_FIELDS: { [string]: boolean } = {
 	monster = true,
 }
 
--- Documentation of what each payload may carry. Validator below is the runtime guard.
+-- The one public payload: RoundStateMachine.publicSnapshot. Validator below enforces this shape.
 local PUBLIC_PAYLOADS = table.freeze({
-	LobbyRoster = { "players", "readyCount", "humanCount", "gateOpen" },
-	ClassDetail = { "className", "skillName", "cooldown", "available" },
-	GateStatus = { "readyCount", "humanCount", "blockers" },
-	CountdownSnapshot = { "endsAt", "roster", "mode", "tipCount" },
-	CountdownCancelled = { "reason" },
-	RoundStartPublic = { "roundId", "playerCount" },
-	EndResult = { "outcome", "reason", "neighborRevealed", "stats", "mvp" },
-	Notify = { "key", "text" },
-	Feed = { "key", "text" },
+	PublicSnapshot = { "state", "roundId", "roster", "queueCount", "gate", "countdownEndsAt" },
 })
 
 local PRIVATE_PAYLOADS = table.freeze({
@@ -49,7 +41,33 @@ local function findForbidden(value: any, path: string): string?
 	return nil
 end
 
--- Rejects forbidden fields at any depth. Returns ok plus the offending path.
+local SNAPSHOT_FIELDS: { [string]: boolean } = {
+	state = true,
+	roundId = true,
+	roster = true,
+	queueCount = true,
+	gate = true,
+	countdownEndsAt = true,
+}
+
+local ROSTER_FIELDS: { [string]: boolean } = {
+	name = true,
+	isBot = true,
+	ready = true,
+}
+
+local GATE_FIELDS: { [string]: boolean } = {
+	readyCount = true,
+	humanCount = true,
+}
+
+local SECRET_TOKENS: { [string]: boolean } = {
+	Neighbor = true,
+	Kid = true,
+	Scout = true,
+}
+
+-- Denylist stays second layer: a future field named role still fails even if shape code changes.
 local function assertPublic(payload: any): (boolean, string?)
 	if type(payload) ~= "table" then
 		return false, "payload must be a table"
@@ -57,6 +75,53 @@ local function assertPublic(payload: any): (boolean, string?)
 	local forbidden = findForbidden(payload, "payload")
 	if forbidden then
 		return false, forbidden
+	end
+	if type(payload.state) ~= "string" then
+		return false, "payload.state must be a string"
+	end
+	if type(payload.roundId) ~= "number" then
+		return false, "payload.roundId must be a number"
+	end
+	if type(payload.queueCount) ~= "number" then
+		return false, "payload.queueCount must be a number"
+	end
+	if payload.countdownEndsAt ~= nil and type(payload.countdownEndsAt) ~= "number" then
+		return false, "payload.countdownEndsAt must be a number or nil"
+	end
+	if type(payload.roster) ~= "table" then
+		return false, "payload.roster must be a table"
+	end
+	if type(payload.gate) ~= "table" then
+		return false, "payload.gate must be a table"
+	end
+	for key in payload do
+		if type(key) ~= "string" or not SNAPSHOT_FIELDS[key] then
+			return false, "payload." .. tostring(key)
+		end
+	end
+	for index, entry in payload.roster do
+		if type(index) ~= "number" or type(entry) ~= "table" then
+			return false, "payload.roster"
+		end
+		if type(entry.name) ~= "string" or type(entry.isBot) ~= "boolean" or type(entry.ready) ~= "boolean" then
+			return false, "payload.roster entry shape"
+		end
+		if SECRET_TOKENS[entry.name] then
+			return false, "payload.roster entry name"
+		end
+		for key in entry do
+			if type(key) ~= "string" or not ROSTER_FIELDS[key] then
+				return false, "payload.roster entry." .. tostring(key)
+			end
+		end
+	end
+	if type(payload.gate.readyCount) ~= "number" or type(payload.gate.humanCount) ~= "number" then
+		return false, "payload.gate shape"
+	end
+	for key in payload.gate do
+		if type(key) ~= "string" or not GATE_FIELDS[key] then
+			return false, "payload.gate." .. tostring(key)
+		end
 	end
 	return true, nil
 end
@@ -72,10 +137,39 @@ local function assertRolePayload(payload: any): (boolean, string?)
 	return true, nil
 end
 
-local ok, path = assertPublic({ roster = { { name = "a", ready = true } }, endsAt = 10 })
-assert(ok and path == nil)
-assert(not assertPublic({ players = { { name = "a", role = "Neighbor" } } }))
-assert(not assertPublic({ neighborIdentity = "x" }))
+local validSnapshot: any = {
+	state = "Lobby",
+	roundId = 1,
+	roster = { { name = "a", isBot = false, ready = true } },
+	queueCount = 0,
+	gate = { readyCount = 1, humanCount = 1 },
+	countdownEndsAt = nil,
+}
+local ok, path = assertPublic(validSnapshot)
+assert(ok and path == nil, tostring(path))
+assert(not assertPublic({ note = "bot1 adalah Neighbor" }))
+assert(not assertPublic({
+	state = "Lobby",
+	roundId = 1,
+	roster = { { name = "a", isBot = false, ready = true } },
+	queueCount = 0,
+	gate = { readyCount = 1, humanCount = 1 },
+	extra = true,
+}))
+assert(not assertPublic({
+	state = "Lobby",
+	roundId = 1,
+	roster = { { name = "a", isBot = false, ready = true, role = "Neighbor" } },
+	queueCount = 0,
+	gate = { readyCount = 1, humanCount = 1 },
+}))
+assert(not assertPublic({
+	state = "Lobby",
+	roundId = 1,
+	roster = { { name = "Neighbor", isBot = false, ready = true } },
+	queueCount = 0,
+	gate = { readyCount = 1, humanCount = 1 },
+}))
 assert(assertRolePayload({ role = "Kid", className = "Scout" }))
 assert(not assertRolePayload({ className = "Scout" }))
 

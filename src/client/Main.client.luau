@@ -119,11 +119,11 @@ local function rosterLines(): string
 end
 
 local function queueLines(): string
-	local queue = snapshot.queue
-	if type(queue) ~= "table" or #queue == 0 then
+	local queueCount = tonumber(snapshot.queueCount) or 0
+	if queueCount <= 0 then
 		return ""
 	end
-	return "\nMenunggu ronde berikutnya: " .. #queue .. " pemain."
+	return "\nMenunggu ronde berikutnya: " .. queueCount .. " pemain."
 end
 
 local function countdownText(): string

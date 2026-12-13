@@ -442,4 +442,120 @@ return {
 			assert(ok, "kid3 rejected: " .. tostring(reason))
 		end,
 	},
+	{
+		name = "T-FLOW-022 injected random picks Neighbor, not clock and roundId",
+		run = function()
+			local function neighborForced(pick: number, finishAt: number): string
+				local clock = { value = 0 }
+				local machine = RoundStateMachine.new({
+					now = function()
+						return clock.value
+					end,
+					roundState = RoundState,
+					random = function(n)
+						assert(n == 2)
+						return pick
+					end,
+				})
+				machine:enterLobby("kid1")
+				machine:enterLobby("kid2")
+				machine:setReady("kid1", true)
+				machine:setReady("kid2", true)
+				clock.value = finishAt
+				assert(machine:finishCountdown())
+				local count = 0
+				local who = ""
+				for _, id in { "kid1", "kid2" } do
+					if machine:rolePayloadFor(id).role == "Neighbor" then
+						count += 1
+						who = id
+					end
+				end
+				assert(count == 1)
+				return who
+			end
+			-- Same clock and roundId: only the injected pick differs.
+			assert(neighborForced(1, 15) == "kid1")
+			assert(neighborForced(2, 15) == "kid2")
+			assert(neighborForced(1, 9999) == "kid1", "finish clock must not move the pick")
+
+			-- No injection: CLI fallback still yields exactly one human Neighbor at any clock.
+			for _, finishAt in { 15, 123456 } do
+				local clock = { value = 0 }
+				local machine = newMachine(clock)
+				machine:enterLobby("kid1")
+				machine:enterLobby("kid2")
+				machine:setReady("kid1", true)
+				machine:setReady("kid2", true)
+				clock.value = finishAt
+				assert(machine:finishCountdown())
+				local count = 0
+				for _, id in { "kid1", "kid2" } do
+					if machine:rolePayloadFor(id).role == "Neighbor" then
+						count += 1
+					end
+				end
+				assert(count == 1)
+			end
+		end,
+	},
+	{
+		name = "T-FLOW-023 public allowlist rejects note, foreign fields, nested role, secret name",
+		run = function()
+			local clock = { value = 0 }
+			local machine = newMachine(clock)
+			machine:enterLobby("kid1")
+			machine:enterLobby("kid2")
+			machine:setReady("kid1", true)
+			local snapshot = machine:publicSnapshot()
+			assert(Payloads.assertPublic(snapshot))
+
+			local note = table.clone(snapshot)
+			note.note = "bot1 adalah Neighbor"
+			assert(not Payloads.assertPublic(note))
+
+			local foreign = table.clone(snapshot)
+			foreign.extra = true
+			assert(not Payloads.assertPublic(foreign))
+
+			local nestedRole = table.clone(snapshot)
+			nestedRole.roster = { { name = "kid1", isBot = false, ready = true, role = "Neighbor" } }
+			assert(not Payloads.assertPublic(nestedRole))
+
+			local secretName = table.clone(snapshot)
+			secretName.roster = { { name = "Neighbor", isBot = false, ready = true } }
+			assert(not Payloads.assertPublic(secretName))
+
+			local wrongType = table.clone(snapshot)
+			wrongType.queue = { { id = "kid1", isBot = false } }
+			assert(not Payloads.assertPublic(wrongType), "raw queue field must fail allowlist")
+		end,
+	},
+	{
+		name = "T-FLOW-024 public snapshot carries queueCount only and clean roster shape",
+		run = function()
+			local clock = { value = 0 }
+			local machine = newMachine(clock)
+			machine:enterLobby("kid1")
+			machine:enterLobby("kid2")
+			machine:setReady("kid1", true)
+			machine:setReady("kid2", true)
+			assert(machine:state() == RoundState.Countdown)
+			machine:enterLobby("late")
+			local snapshot = machine:publicSnapshot()
+			assert(snapshot.queue == nil, "queue ids must not be public")
+			assert(snapshot.queueCount == 1)
+			assert(type(snapshot.roster) == "table" and #snapshot.roster == 2)
+			for _, entry in snapshot.roster do
+				assert(type(entry.name) == "string" and type(entry.isBot) == "boolean" and type(entry.ready) == "boolean")
+				local fields = 0
+				for key in entry do
+					fields += 1
+					assert(key == "name" or key == "isBot" or key == "ready", "foreign roster field: " .. tostring(key))
+				end
+				assert(fields == 3)
+			end
+			assert(Payloads.assertPublic(snapshot))
+		end,
+	},
 }

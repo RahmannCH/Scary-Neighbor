@@ -118,9 +118,13 @@ local INTENT_BUDGET = 10
 local INTENT_WINDOW = 1
 local BOT_IDS = { "bot1", "bot2" }
 
+local rng = Random.new()
 local machine = RoundStateMachine.new({
 	now = os.clock,
 	roundState = StateNames.RoundState,
+	random = function(n)
+		return rng:NextInteger(1, n)
+	end,
 })
 local intents = Instance.new("RemoteEvent")
 intents.Name = "RoundIntent"
@@ -138,14 +142,15 @@ local function idOf(player): string
 	return tostring(player.UserId)
 end
 
-local function broadcast()
+local function broadcast(): boolean
 	local snapshot = machine:publicSnapshot()
 	local ok, path = Payloads.assertPublic(snapshot)
 	if not ok then
 		warn(`public snapshot rejected at {path}`)
-		return
+		return false
 	end
 	publicState:FireAllClients(snapshot)
+	return true
 end
 
 local function sendPrivate(player)
@@ -206,7 +211,8 @@ intents.OnServerEvent:Connect(function(player, intent: any)
 	end
 	local ok, reason = applyIntent(player, intent)
 	if not ok then
-		privateState:FireClient(player, { key = "intent", text = reason })
+		warn(`intent rejected {intent}: {reason}`)
+		privateState:FireClient(player, { key = "intent", text = "Aksi tidak bisa dilakukan sekarang." })
 	end
 	sendPrivate(player)
 	broadcast()
@@ -253,9 +259,13 @@ task.spawn(function()
 		end
 		-- Broadcast on any state change, including a denied finish that cancelled or settled.
 		if machine:state() ~= state or advanced then
-			broadcast()
+			-- Private first, then broadcast, same as every other path. Not atomic: a rejected
+			-- broadcast after private leaves clients on the old public state until the next tick.
 			for _, player in Players:GetPlayers() do
 				sendPrivate(player)
+			end
+			if not broadcast() then
+				warn("driver broadcast rejected")
 			end
 		end
 	end
