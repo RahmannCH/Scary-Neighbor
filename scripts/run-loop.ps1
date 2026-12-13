@@ -96,11 +96,25 @@ try {
     $proc = Start-Process -FilePath $cli -ArgumentList $cliArgs -WorkingDirectory $ProjectRoot `
       -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow
 
-    $timeoutMs = $MaxMinutesPerRound * 60 * 1000
-    if (-not $proc.WaitForExit($timeoutMs)) {
+    # Watchdog: poll instead of waiting on a single WaitForExit call.
+    # A hung opencode-cli process can otherwise sit idle far past the timeout.
+    $deadline = (Get-Date).AddMinutes($MaxMinutesPerRound)
+    $hung = $false
+    while (-not $proc.HasExited) {
+      if ((Get-Date) -ge $deadline) {
+        $hung = $true
+        break
+      }
+      Start-Sleep -Seconds 5
+    }
+
+    if ($hung) {
       Write-Host "Timeout $MaxMinutesPerRound menit. Hentikan process tree."
       & taskkill /PID $proc.Id /T /F 2>&1 | Out-Null
+      $proc.WaitForExit(10000) | Out-Null
       Add-Content -Path $statePath -Value "- Timeout pada round driver $i ($stamp). Periksa $outLog."
+    } elseif ($proc.ExitCode -ne 0) {
+      Write-Host "Peringatan: round driver $i exit code $($proc.ExitCode)."
     }
     $completed++
 
