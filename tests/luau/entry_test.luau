@@ -100,6 +100,7 @@ return {
 		run = function()
 			local entry, _, admitted = newEntry()
 			assert(entry:pickCandidate() == nil)
+			assert(entry:quickJoin("kid1"))
 			assert(entry:resolveSearch("kid1"))
 			assert(entry:entryPhase("kid1") == "Admitted")
 			local lobby = entry:pickCandidate()

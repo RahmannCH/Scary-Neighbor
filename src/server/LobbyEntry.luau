@@ -7,6 +7,8 @@ LobbyEntry.__index = LobbyEntry
 local CAPACITY = 6
 local LOBBY_TTL_SECONDS = 30 * 60
 local SEARCH_TIMEOUT_SECONDS = 10
+local ENTRY_TTL_SECONDS = 30
+local ENTRY_LIMIT = 20
 local CODE_LENGTH = 8
 -- No 0 O 1 I: the code gets read aloud and typed by hand.
 local CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -33,7 +35,8 @@ export type Lobby = {
 	hostId: string,
 	access: string,
 	passwordHash: string?,
-	participants: { [string]: boolean },
+	-- Join order matters: host transfer goes to the earliest remaining human.
+	participants: { string },
 	started: boolean,
 	expiresAt: number,
 }
@@ -47,11 +50,16 @@ local function hashPassword(password: string): string
 end
 
 local function participantCount(lobby: Lobby): number
-	local count = 0
-	for _ in lobby.participants do
-		count += 1
+	return #lobby.participants
+end
+
+local function indexOf(list: { string }, value: string): number?
+	for index, item in list do
+		if item == value then
+			return index
+		end
 	end
-	return count
+	return nil
 end
 
 function LobbyEntry.new(options: Options?)
@@ -67,8 +75,10 @@ function LobbyEntry.new(options: Options?)
 		_enterLobby = opts.enterLobby or function() end,
 		_players = {} :: { [string]: any },
 		_lobbies = {} :: { [string]: Lobby },
+		_entries = {} :: { [number]: any },
 		_failures = {} :: { [string]: any },
 		_nextId = 0,
+		_nextEntryId = 0,
 	}, LobbyEntry) :: any
 end
 
@@ -92,7 +102,7 @@ end
 
 function LobbyEntry._expire(self: any, id: string)
 	local player = self._players[id]
-	if player and player.phase == "Searching" and self._now() >= player.deadline then
+	if player and player.phase == "Searching" and player.deadline and self._now() >= player.deadline then
 		player.phase = "Idle"
 		player.token += 1
 		player.deadline = nil
@@ -132,9 +142,10 @@ function LobbyEntry._recordFailure(self: any, key: string)
 end
 
 function LobbyEntry._admit(self: any, id: string, lobby: Lobby)
-	local player = self._player(id)
+	local player = self:_player(id)
 	player.phase = "Admitted"
 	player.deadline = nil
+	player.lobbyId = lobby.code
 	self._enterLobby(id, lobby.code)
 end
 
@@ -162,6 +173,9 @@ function LobbyEntry.quickJoin(self: any, id: string): (boolean, number)
 	end
 	self:_expire(id)
 	local player = self:_player(id)
+	if player.phase == "Admitted" then
+		return false, player.token
+	end
 	player.token += 1
 	player.phase = "Searching"
 	player.deadline = self._now() + SEARCH_TIMEOUT_SECONDS
@@ -197,6 +211,10 @@ function LobbyEntry.createLobby(self: any, hostId: string, settings: any?): (Lob
 	if type(hostId) ~= "string" or hostId == "" then
 		return nil, "host required"
 	end
+	local player = self:_player(hostId)
+	if player.phase == "Admitted" then
+		return nil, "already in lobby"
+	end
 	local opts = settings or {}
 	local access = opts.access or PUBLIC_ACCESS
 	if access ~= PUBLIC_ACCESS and access ~= PASSWORD_ACCESS and access ~= FRIENDS_ACCESS then
@@ -221,11 +239,14 @@ function LobbyEntry.createLobby(self: any, hostId: string, settings: any?): (Lob
 		hostId = hostId,
 		access = access,
 		passwordHash = passwordHash,
-		participants = { [hostId] = true },
+		participants = { hostId },
 		started = false,
 		expiresAt = self._now() + LOBBY_TTL_SECONDS,
 	}
 	self._lobbies[code] = lobby
+	player.phase = "Admitted"
+	player.deadline = nil
+	player.lobbyId = code
 	return lobby, nil
 end
 
@@ -240,6 +261,10 @@ end
 
 function LobbyEntry.joinLobby(self: any, id: string, code: string, password: string?): (boolean, string)
 	if type(id) ~= "string" or id == "" or type(code) ~= "string" then
+		return false, JOIN_FAILED
+	end
+	-- One lobby per player: a second admit would double-count capacity and split host order.
+	if self:_player(id).phase == "Admitted" then
 		return false, JOIN_FAILED
 	end
 	if self:_locked("p:" .. id) or self:_locked("c:" .. code) then
@@ -261,7 +286,9 @@ function LobbyEntry.joinLobby(self: any, id: string, code: string, password: str
 		self:_recordFailure("c:" .. code)
 		return false, JOIN_FAILED
 	end
-	lobby.participants[id] = true
+	if indexOf(lobby.participants, id) == nil then
+		lobby.participants[#lobby.participants + 1] = id
+	end
 	self._failures["p:" .. id] = nil
 	self:_admit(id, lobby)
 	return true, "Admitted"
@@ -321,6 +348,98 @@ function LobbyEntry.resolveSearch(self: any, id: string): (boolean, string)
 	end
 	self:_admit(id, lobby)
 	return true, "Admitted"
+end
+
+-- Browser entries are private to the requester and short lived: display data only, never code, password, or host id.
+function LobbyEntry.refreshBrowser(self: any): { any }
+	local now = self._now()
+	for entryId, entry in self._entries do
+		if now >= entry.expiresAt then
+			self._entries[entryId] = nil
+		end
+	end
+	self:_sweep()
+	local listed = {}
+	for _, lobby in self._lobbies do
+		-- Friends only lobbies are not advertised (E15).
+		if
+			lobby.code ~= nil
+			and (lobby.access == PUBLIC_ACCESS or lobby.access == PASSWORD_ACCESS)
+			and not lobby.started
+		then
+			table.insert(listed, lobby)
+		end
+	end
+	table.sort(listed, function(a, b)
+		if participantCount(a) ~= participantCount(b) then
+			return participantCount(a) > participantCount(b)
+		end
+		return a.id < b.id
+	end)
+	local result = {}
+	for index = 1, math.min(#listed, ENTRY_LIMIT) do
+		local lobby = listed[index]
+		self._nextEntryId += 1
+		local entryId = self._nextEntryId
+		self._entries[entryId] = { code = lobby.code, expiresAt = now + ENTRY_TTL_SECONDS }
+		table.insert(result, {
+			entryId = entryId,
+			displayName = "Server " .. lobby.id,
+			access = lobby.access,
+			participants = participantCount(lobby),
+			capacity = CAPACITY,
+			passwordRequired = lobby.access == PASSWORD_ACCESS,
+		})
+	end
+	return result
+end
+
+function LobbyEntry.joinByEntry(self: any, id: string, entryId: number, password: string?): (boolean, string)
+	local entry = self._entries[entryId]
+	if not entry or self._now() >= entry.expiresAt then
+		return false, JOIN_FAILED
+	end
+	return self:joinLobby(id, entry.code, password)
+end
+
+-- Host leaves: leadership goes to the earliest remaining human and the old code dies (E10).
+function LobbyEntry.leaveLobby(self: any, id: string)
+	local player = self._players[id]
+	if not player then
+		return
+	end
+	player.phase = "Idle"
+	player.deadline = nil
+	player.lobbyId = nil
+	local foundCode = nil
+	for code, lobby in self._lobbies do
+		if indexOf(lobby.participants, id) then
+			foundCode = code
+			break
+		end
+	end
+	if not foundCode then
+		return
+	end
+	local lobby = self._lobbies[foundCode]
+	table.remove(lobby.participants, indexOf(lobby.participants, id) :: number)
+	if #lobby.participants == 0 then
+		self._lobbies[foundCode] = nil
+		return
+	end
+	if lobby.hostId == id then
+		lobby.hostId = lobby.participants[1]
+		lobby.passwordHash = nil
+		local newCode = self:_generateCode()
+		if newCode then
+			lobby.code = newCode
+			self._lobbies[foundCode] = nil
+			self._lobbies[newCode] = lobby
+		else
+			-- ponytail: no code source means the old code must not keep opening; close the lobby instead.
+			self._lobbies[foundCode] = nil
+		end
+	end
 end
 
 LobbyEntry.CAPACITY = CAPACITY

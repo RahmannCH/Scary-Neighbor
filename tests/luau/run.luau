@@ -6,7 +6,6 @@ local SUITE = {
 	"hud_matrix_test",
 	"payload_test",
 	"entry_test",
-	"entry_test",
 }
 
 local passed, failed = 0, 0
