@@ -269,7 +269,7 @@ return {
 		end,
 	},
 	{
-		name = "T-FLOW-014 disconnect during Playing with no human left ends round",
+		name = "T-FLOW-014 disconnect during Playing with no human left leaves Ended",
 		run = function()
 			local clock = { value = 0 }
 			local machine = newMachine(clock)
@@ -282,7 +282,8 @@ return {
 			machine:revealDone()
 			assert(machine:state() == RoundState.Playing)
 			machine:removePlayer("kid1")
-			assert(machine:state() == RoundState.Ended)
+			-- No human can act on the end screen, so Ended is unreachable and the room settles.
+			assert(machine:state() == RoundState.Lobby)
 		end,
 	},
 	{

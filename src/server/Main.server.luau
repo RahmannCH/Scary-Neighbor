@@ -28,7 +28,6 @@ local machine = RoundStateMachine.new({
 	now = os.clock,
 	roundState = StateNames.RoundState,
 })
-
 local intents = Instance.new("RemoteEvent")
 intents.Name = "RoundIntent"
 intents.Parent = ReplicatedStorage
@@ -138,3 +137,32 @@ for _, botId in BOT_IDS do
 	machine:enterLobby(botId, true)
 end
 broadcast()
+
+-- Server driver: advances Countdown and RoleReveal on time. endRound stays a stub until a win condition exists.
+local DRIVER_TICK = 0.1
+
+task.spawn(function()
+	while true do
+		task.wait(DRIVER_TICK)
+		local state = machine:state()
+		local advanced = false
+		if state == StateNames.RoundState.Countdown then
+			local endsAt = machine:countdownStatus().endsAt
+			if endsAt and os.clock() >= endsAt then
+				advanced = machine:finishCountdown()
+			end
+		elseif state == StateNames.RoundState.RoleReveal then
+			local endsAt = machine:revealStatus().endsAt
+			if endsAt and os.clock() >= endsAt then
+				advanced = machine:revealDone()
+			end
+		end
+		-- Broadcast on any state change, including a denied finish that cancelled or settled.
+		if machine:state() ~= state or advanced then
+			broadcast()
+			for _, player in Players:GetPlayers() do
+				sendPrivate(player)
+			end
+		end
+	end
+end)

@@ -5,6 +5,8 @@ local RoundStateMachine = {}
 RoundStateMachine.__index = RoundStateMachine
 
 local DEFAULT_COUNTDOWN_SECONDS = 15
+-- Owner decision still open: reveal length is a named constant, not a magic number.
+local DEFAULT_REVEAL_SECONDS = 4.5
 
 export type Participant = {
 	id: string,
@@ -12,20 +14,54 @@ export type Participant = {
 	ready: boolean,
 }
 
+export type Queued = {
+	id: string,
+	isBot: boolean,
+}
+
 export type Options = {
 	now: (() -> number)?,
 	countdownSeconds: number?,
+	revealSeconds: number?,
 	roundState: { [string]: string }?,
-	assignRoles: ((participants: { Participant }, roundId: number) -> { [string]: any })?,
+	assignRoles: (
+		(participants: { Participant }, roundId: number, random: ((number) -> number)?) -> { [string]: any }
+	)?,
+	random: ((n: number) -> number)?,
 }
 
--- Stub assignment: one human Neighbor, everyone else Kid. Deterministic, no oracle, seed never leaves the server.
-local function defaultAssignRoles(participants: { Participant }): { [string]: any }
-	local roles: { [string]: any } = {}
-	local neighborChosen = false
+-- Park-Miller LCG. Pure Luau so the CLI tests never need Roblox Random.
+local function seededRandom(seed: number): (number) -> number
+	local state = math.floor(seed) % 2147483647
+	if state <= 0 then
+		state += 2147483646
+	end
+	return function(n: number): number
+		state = (state * 16807) % 2147483647
+		return state % n + 1
+	end
+end
+
+-- Neighbor is always a human when one exists, never a bot, and never decided by join order.
+local function defaultAssignRoles(
+	participants: { Participant },
+	roundId: number,
+	random: ((number) -> number)?
+): { [string]: any }
+	local humans = {}
 	for _, participant in participants do
-		if not neighborChosen and not participant.isBot then
-			neighborChosen = true
+		if not participant.isBot then
+			table.insert(humans, participant.id)
+		end
+	end
+	local neighborId = nil
+	if #humans > 0 then
+		local pick = random and random(#humans) or (roundId - 1) % #humans + 1
+		neighborId = humans[math.clamp(pick, 1, #humans)]
+	end
+	local roles: { [string]: any } = {}
+	for _, participant in participants do
+		if participant.id == neighborId then
 			roles[participant.id] = {
 				role = "Neighbor",
 				className = "Neighbor",
@@ -53,17 +89,21 @@ function RoundStateMachine.new(options: Options?)
 			return 0
 		end,
 		_countdownSeconds = opts.countdownSeconds or DEFAULT_COUNTDOWN_SECONDS,
+		_revealSeconds = opts.revealSeconds or DEFAULT_REVEAL_SECONDS,
+		_random = opts.random,
 		_assignRoles = opts.assignRoles or defaultAssignRoles,
 		_roster = {} :: { [string]: Participant },
 		_order = {} :: { string },
-		_queue = {} :: { string },
+		_queue = {} :: { Queued },
 		_gate = { readyCount = 0, humanCount = 0 } :: { readyCount: number, humanCount: number },
 		_snapshot = nil :: { string }?,
 		_countdownEndsAt = nil :: number?,
+		_revealEndsAt = nil :: number?,
 		_roundId = 0,
 		_roles = {} :: { [string]: any },
 		_endScreen = {} :: { [string]: boolean },
 		_rematchVotes = {} :: { [string]: boolean },
+		_classOpener = nil :: string?,
 	}, RoundStateMachine) :: any
 	return machine
 end
@@ -77,7 +117,11 @@ function RoundStateMachine.participant(self: any, id: string): Participant?
 end
 
 function RoundStateMachine.queueSpectators(self: any): { string }
-	return table.clone(self._queue)
+	local ids = {}
+	for _, queued in self._queue do
+		table.insert(ids, queued.id)
+	end
+	return ids
 end
 
 function RoundStateMachine.gateStatus(self: any): { readyCount: number, humanCount: number, open: boolean }
@@ -95,6 +139,14 @@ function RoundStateMachine.countdownStatus(self: any): { endsAt: number?, snapsh
 	}
 end
 
+function RoundStateMachine.revealStatus(self: any): { endsAt: number? }
+	return { endsAt = self._revealEndsAt }
+end
+
+function RoundStateMachine.revealSeconds(self: any): number
+	return self._revealSeconds
+end
+
 local function participantsInOrder(self: any): { Participant }
 	local list = {}
 	for _, id in self._order do
@@ -104,6 +156,28 @@ local function participantsInOrder(self: any): { Participant }
 		end
 	end
 	return list
+end
+
+local function humanCount(self: any): number
+	local count = 0
+	for _, participant in participantsInOrder(self) do
+		if not participant.isBot then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Empty room rule: no humans means MainMenu unless bots are still around to keep a Lobby.
+local function settleEmptyRoom(self: any)
+	if humanCount(self) > 0 then
+		return
+	end
+	if #self._order > 0 then
+		self._state = self._states.Lobby
+	else
+		self._state = self._states.MainMenu
+	end
 end
 
 local function refreshGate(self: any)
@@ -130,22 +204,22 @@ local function removeFromOrder(self: any, id: string)
 	self._order = kept
 end
 
-local function enqueue(self: any, id: string): boolean
+local function enqueue(self: any, id: string, isBot: boolean): boolean
 	for _, queued in self._queue do
-		if queued == id then
+		if queued.id == id then
 			return false
 		end
 	end
-	table.insert(self._queue, id)
+	table.insert(self._queue, { id = id, isBot = isBot })
 	return true
 end
 
 -- Round ended or countdown cancelled: waiting players return to the lobby.
 local function admitQueued(self: any)
-	for _, id in self._queue do
-		if not self._roster[id] then
-			self._roster[id] = { id = id, isBot = false, ready = false }
-			table.insert(self._order, id)
+	for _, queued in self._queue do
+		if not self._roster[queued.id] then
+			self._roster[queued.id] = { id = queued.id, isBot = queued.isBot, ready = false }
+			table.insert(self._order, queued.id)
 		end
 	end
 	table.clear(self._queue)
@@ -198,7 +272,7 @@ function RoundStateMachine.enterLobby(self: any, id: string, isBot: boolean?): (
 		if self._roster[id] then
 			return true, "QueueSpectator"
 		end
-		if enqueue(self, id) then
+		if enqueue(self, id, isBot == true) then
 			return true, "QueueSpectator"
 		end
 		return false, "already in round"
@@ -229,14 +303,18 @@ function RoundStateMachine.leaveLobby(self: any, id: string): (boolean, string)
 	end
 	self._roster[id] = nil
 	removeFromOrder(self, id)
-	refreshGate(self)
-	if #self._order == 0 then
-		self._state = self._states.MainMenu
+	if self._classOpener == id then
+		self._classOpener = nil
+		if self._state == self._states.ClassSelect then
+			self._state = self._states.Lobby
+		end
 	end
+	refreshGate(self)
+	settleEmptyRoom(self)
 	return true, self._state
 end
 
--- R2
+-- R2. ClassSelect is global: if the opener leaves, nobody is left holding the card.
 function RoundStateMachine.openClass(self: any, id: string): (boolean, string)
 	if self._state ~= self._states.Lobby then
 		return false, `cannot open class from {self._state}`
@@ -245,6 +323,7 @@ function RoundStateMachine.openClass(self: any, id: string): (boolean, string)
 		return false, "not in lobby"
 	end
 	self._state = self._states.ClassSelect
+	self._classOpener = id
 	return true, self._state
 end
 
@@ -254,6 +333,7 @@ function RoundStateMachine.closeClass(self: any): (boolean, string)
 		return false, `cannot close class from {self._state}`
 	end
 	self._state = self._states.Lobby
+	self._classOpener = nil
 	return true, self._state
 end
 
@@ -313,18 +393,59 @@ function RoundStateMachine.finishCountdown(self: any): (boolean, string)
 	if self._now() < (self._countdownEndsAt or 0) then
 		return false, "countdown not finished"
 	end
-	self._roles = self._assignRoles(participantsInOrder(self), self._roundId)
+	if humanCount(self) == 0 then
+		cancelCountdown(self)
+		return false, "no humans"
+	end
+	local random = self._random
+	if not random then
+		random = seededRandom(math.floor(self._now()) + self._roundId * 7919)
+	end
+	self._roles = self._assignRoles(participantsInOrder(self), self._roundId, random)
+	self._countdownEndsAt = nil
+	self._revealEndsAt = self._now() + self._revealSeconds
 	self._state = self._states.RoleReveal
 	return true, self._state
 end
 
--- R9
+-- R9. Empty reveal never enters Playing.
 function RoundStateMachine.revealDone(self: any): (boolean, string)
 	if self._state ~= self._states.RoleReveal then
 		return false, `cannot finish reveal from {self._state}`
 	end
+	if humanCount(self) == 0 then
+		settleEmptyRoom(self)
+		return false, "no humans"
+	end
+	self._revealEndsAt = nil
 	self._state = self._states.Playing
 	return true, self._state
+end
+
+-- Ended with no human able to act on the end screen is a softlock, so leave it: bots never vote.
+local function leaveEndedIfUnreachable(self: any): boolean
+	if self._state ~= self._states.Ended then
+		return false
+	end
+	for id in self._endScreen do
+		local participant = self._roster[id]
+		if participant and not participant.isBot then
+			return false
+		end
+	end
+	self._endScreen = {}
+	self._rematchVotes = {}
+	self._snapshot = nil
+	self._countdownEndsAt = nil
+	self._revealEndsAt = nil
+	self._roles = {}
+	for _, participant in participantsInOrder(self) do
+		participant.ready = false
+	end
+	refreshGate(self)
+	-- Anyone left is no longer on an end screen, so the room is a fresh lobby, not Ended.
+	self._state = if #self._order > 0 then self._states.Lobby else self._states.MainMenu
+	return true
 end
 
 -- R10, R14
@@ -345,7 +466,8 @@ function RoundStateMachine.endRound(self: any, reason: string): (boolean, string
 		end
 	end
 	self._rematchVotes = {}
-	return true, `Ended:{reason}`
+	leaveEndedIfUnreachable(self)
+	return true, self._state
 end
 
 function RoundStateMachine.rematchStatus(self: any): { votes: number, needed: number, denominator: number }
@@ -427,7 +549,7 @@ end
 -- Disconnect or explicit leave. Countdown cancels (R7), Playing ends when no human is left (R14).
 function RoundStateMachine.removePlayer(self: any, id: string): (boolean, string)
 	for index, queued in self._queue do
-		if queued == id then
+		if queued.id == id then
 			table.remove(self._queue, index)
 			return true, "QueueSpectator removed"
 		end
@@ -443,28 +565,50 @@ function RoundStateMachine.removePlayer(self: any, id: string): (boolean, string
 	end
 	self._roster[id] = nil
 	removeFromOrder(self, id)
-	if self._state == self._states.Ended then
+	local state = self._state
+	if state == self._states.RoleReveal then
+		-- Empty reveal never enters Playing with no roster.
+		if humanCount(self) == 0 then
+			self._roles = {}
+			self._snapshot = nil
+			self._revealEndsAt = nil
+			self._state = self._states.Lobby
+			admitQueued(self)
+			for _, participant in participantsInOrder(self) do
+				participant.ready = false
+			end
+			refreshGate(self)
+			settleEmptyRoom(self)
+		end
+		return true, self._state
+	end
+	if state == self._states.Ended then
 		self._endScreen[id] = nil
 		if evaluateRematch(self) then
 			return true, self._state
 		end
+		if leaveEndedIfUnreachable(self) then
+			return true, self._state
+		end
+	end
+	if self._classOpener == id then
+		self._classOpener = nil
+		if self._state == self._states.ClassSelect then
+			self._state = self._states.Lobby
+		end
 	end
 	refreshGate(self)
-	local state = self._state
+	state = self._state
 	if state == self._states.Lobby or state == self._states.ReadyGate or state == self._states.ClassSelect then
-		if #self._order == 0 then
-			self._state = self._states.MainMenu
-		end
+		settleEmptyRoom(self)
 	elseif state == self._states.Playing then
-		local humansLeft = false
-		for _, participant in participantsInOrder(self) do
-			if not participant.isBot then
-				humansLeft = true
-				break
-			end
-		end
-		if not humansLeft then
+		if humanCount(self) == 0 then
 			self:endRound("no humans left")
+			-- A round with no human left cannot rest on an unreachable Ended screen.
+			-- T-FLOW-014: settles to Lobby or MainMenu instead of softlocking.
+			if self._state == self._states.Ended then
+				leaveEndedIfUnreachable(self)
+			end
 		end
 	end
 	return true, self._state
