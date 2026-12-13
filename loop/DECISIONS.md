@@ -40,7 +40,28 @@ Pilihan: semua agent ikut model default session (`9router/Bansos`) sampai Owner 
 Alasan: konfigurasi minimal dulu, mudah diubah nanti.
 Pemutus: orchestrator (asumsi).
 
-## 2026-12-13 - Plan Lock flow (putaran 1)
+## 2026-12-13 - Brief OpenCode 32-33 menjadi acuan aktif
+
+Konteks: Owner menyerahkan `OPENCODE_FULL_BRIEF_SCARY_NEIGHBOR.md` dengan revisi arah 13 Desember dini hari (bagian 32) dan siang (bagian 33).
+Pilihan: brief baru mengalahkan arah visual dan flow lama bila bertentangan. Hierarki: instruksi Owner terbaru, brief baru, brief lama, pipeline loop lokal. Aturan keamanan, IP, larangan asset ID karangan, dan larangan cap selesai tidak pernah kalah.
+Alasan: revisi memuat keputusan eksplisit Owner: Play sheet dan server browser, lobby kecil 6, HUD v2, realistic pipeline, bot prioritas terakhir, screenshot Play layar penuh.
+Dampak: tiket Play sheet dan server browser menjadi prioritas; HUD v2 menunggu screenshot; bot stub dibekukan; brief mentah disimpan di `private/` karena publik repo.
+Pemutus: Owner.
+
+## 2026-12-13 - Driver loop diberi lock, heartbeat, dan process tree kill
+
+Konteks: driver sebelumnya bisa mati diam diam karena warning git diperlakukan fatal, child process yatim setelah timeout, dan dua driver bisa rebutan STATE dan git.
+Pilihan: lockfile PID `loop/driver.lock`, heartbeat `loop/heartbeat.json`, batas jam eksplisit, `taskkill /T /F` saat timeout, error git Continue.
+Alasan: loop harus terbukti jalan dari PID, heartbeat, commit, bukan klaim.
+Dampak: `scripts/run-loop.ps1`.
+Pemutus: orchestrator.
+
+## 2026-12-13 - Boot UI sebelum remote
+Konteks: brief 33.3 mencatat kegagalan v0.8 karena client menunggu remotes sebelum ScreenGui, server membuat remotes sesudah map.
+Pilihan: server membuat remotes sebelum map dan lighting. Client merender menu dulu lalu menunggu remotes di task terpisah dan mencetak `[SN] Client UI ready`.
+Dampak: `src/client/Main.client.luau`, `src/server/Main.server.luau`.
+Pemutus: orchestrator dari temuan brief.
+
 
 Konteks: area flow adalah akar kegagalan v0.7 (lobby tidak terasa, bot auto-start, UI bertumpuk, notifikasi ganda).
 Opsi: (A) langsung kode dengan asumsi, (B) dokumen outline saja, (C) PRD plus diagram plus kritik anti-slop lalu Plan Lock.

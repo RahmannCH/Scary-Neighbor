@@ -7,6 +7,19 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 
+-- Remotes first: clients may boot before the map exists and must never wait on map work.
+local intents = Instance.new("RemoteEvent")
+intents.Name = "RoundIntent"
+intents.Parent = ReplicatedStorage
+
+local publicState = Instance.new("RemoteEvent")
+publicState.Name = "RoundPublic"
+publicState.Parent = ReplicatedStorage
+
+local privateState = Instance.new("RemoteEvent")
+privateState.Name = "RoundPrivate"
+privateState.Parent = ReplicatedStorage
+
 Lighting.ClockTime = 0.2
 Lighting.GeographicLatitude = 45
 Lighting.Ambient = Color3.fromRGB(13, 15, 31)
@@ -44,18 +57,6 @@ local machine = RoundStateMachine.new({
 		return rng:NextInteger(1, n)
 	end,
 })
-local intents = Instance.new("RemoteEvent")
-intents.Name = "RoundIntent"
-intents.Parent = ReplicatedStorage
-
-local publicState = Instance.new("RemoteEvent")
-publicState.Name = "RoundPublic"
-publicState.Parent = ReplicatedStorage
-
-local privateState = Instance.new("RemoteEvent")
-privateState.Name = "RoundPrivate"
-privateState.Parent = ReplicatedStorage
-
 local function idOf(player): string
 	return tostring(player.UserId)
 end

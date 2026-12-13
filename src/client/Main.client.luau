@@ -10,9 +10,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local intents = ReplicatedStorage:WaitForChild("RoundIntent")
-local publicState = ReplicatedStorage:WaitForChild("RoundPublic")
-local privateState = ReplicatedStorage:WaitForChild("RoundPrivate")
+-- Boot UI first: the menu must be on screen before waiting on server remotes.
+-- Otherwise a slow or missing remote leaves the player with an empty screen.
+local intents: RemoteEvent? = nil
+local publicState: RemoteEvent? = nil
+local privateState: RemoteEvent? = nil
 
 local INDIGO = Color3.fromRGB(18, 22, 42)
 local RAISED = Color3.fromRGB(34, 40, 66)
@@ -96,7 +98,9 @@ local privatePayload: { [string]: any } = {}
 local noticeText: string = ""
 
 local function fire(intent: string)
-	intents:FireServer(intent)
+	if intents then
+		intents:FireServer(intent)
+	end
 end
 
 local function rosterLines(): string
@@ -244,32 +248,40 @@ local function render()
 	end
 end
 
-privateState.OnClientEvent:Connect(function(payload: any)
-	if type(payload) ~= "table" then
-		return
-	end
-	if payload.role then
-		privatePayload = payload
-		noticeText = ""
-	else
-		noticeText = tostring(payload.text or "")
-	end
-	render()
-end)
+-- Render the boot menu first, then bind remotes when the server provides them.
+render()
+print("[SN] Client UI ready")
 
-publicState.OnClientEvent:Connect(function(nextSnapshot: any)
-	if type(nextSnapshot) ~= "table" then
-		return
-	end
-	local prevState = tostring(snapshot.state or "MainMenu")
-	snapshot = nextSnapshot
-	if tostring(snapshot.state or "MainMenu") ~= prevState then
-		noticeText = ""
-	end
-	if snapshot.state ~= "RoleReveal" and snapshot.state ~= "Playing" then
-		privatePayload = {}
-	end
-	render()
+task.spawn(function()
+	intents = ReplicatedStorage:WaitForChild("RoundIntent") :: RemoteEvent
+	publicState = ReplicatedStorage:WaitForChild("RoundPublic") :: RemoteEvent
+	privateState = ReplicatedStorage:WaitForChild("RoundPrivate") :: RemoteEvent
+	privateState.OnClientEvent:Connect(function(payload: any)
+		if type(payload) ~= "table" then
+			return
+		end
+		if payload.role then
+			privatePayload = payload
+			noticeText = ""
+		else
+			noticeText = tostring(payload.text or "")
+		end
+		render()
+	end)
+	publicState.OnClientEvent:Connect(function(nextSnapshot: any)
+		if type(nextSnapshot) ~= "table" then
+			return
+		end
+		local prevState = tostring(snapshot.state or "MainMenu")
+		snapshot = nextSnapshot
+		if tostring(snapshot.state or "MainMenu") ~= prevState then
+			noticeText = ""
+		end
+		if snapshot.state ~= "RoleReveal" and snapshot.state ~= "Playing" then
+			privatePayload = {}
+		end
+		render()
+	end)
 end)
 
 -- Countdown timer is derived from snapshot endsAt, so refresh the label without a new remote.
@@ -281,5 +293,3 @@ task.spawn(function()
 		end
 	end
 end)
-
-render()
