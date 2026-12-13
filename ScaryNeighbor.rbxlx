@@ -1,0 +1,1973 @@
+<roblox version="4">
+  <Item class="Lighting" referent="0">
+    <Properties>
+      <string name="Name">Lighting</string>
+    </Properties>
+  </Item>
+  <Item class="Players" referent="1">
+    <Properties>
+      <string name="Name">Players</string>
+    </Properties>
+  </Item>
+  <Item class="ReplicatedStorage" referent="2">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="3">
+      <Properties>
+        <string name="Name">Shared</string>
+      </Properties>
+      <Item class="ModuleScript" referent="4">
+        <Properties>
+          <string name="Name">EventBus</string>
+          <string name="Source"><![CDATA[--!strict
+
+-- One bus for feed and notify. Feed carries world events, notify carries personal events.
+-- Dedupe by event.key so the same event never lands twice on the same channel.
+local EventBus = {}
+EventBus.__index = EventBus
+
+export type Event = {
+	key: string,
+	text: string?,
+	priority: number?,
+	data: any?,
+}
+
+export type Bus = typeof(setmetatable(
+	{} :: {
+		_queues: { [string]: { Event } },
+		_seen: { [string]: { [string]: boolean } },
+		_seenOrder: { [string]: { string } },
+		_subscribers: { [string]: { (Event) -> () } },
+		_maxSeen: number,
+	},
+	EventBus
+))
+
+local DEFAULT_PRIORITY = 0
+local MAX_SEEN_KEYS = 256
+
+function EventBus.new(): Bus
+	return setmetatable({
+		_queues = { feed = {}, notify = {} },
+		_seen = { feed = {}, notify = {} },
+		_seenOrder = { feed = {}, notify = {} },
+		_subscribers = { feed = {}, notify = {} },
+		_maxSeen = MAX_SEEN_KEYS,
+	}, EventBus)
+end
+
+local function channelOf(bus: Bus, channel: string): (any, any)
+	local queue = bus._queues[channel]
+	local seen = bus._seen[channel]
+	assert(queue and seen, `unknown channel {channel}, expected feed or notify`)
+	return queue, seen
+end
+
+function EventBus.subscribe(bus: Bus, channel: string, listener: (Event) -> ()): () -> ()
+	channelOf(bus, channel)
+	local subscribers = bus._subscribers[channel]
+	table.insert(subscribers, listener)
+	return function()
+		-- Find by reference: earlier unsubscribes shift indexes.
+		for index, other in subscribers do
+			if other == listener then
+				table.remove(subscribers, index)
+				return
+			end
+		end
+	end
+end
+
+local function insertByPriority(queue: { Event }, event: Event)
+	local priority = event.priority or DEFAULT_PRIORITY
+	local position = #queue + 1
+	while position > 1 do
+		local previous = queue[position - 1]
+		if (previous.priority or DEFAULT_PRIORITY) >= priority then
+			break
+		end
+		position -= 1
+	end
+	table.insert(queue, position, event)
+end
+
+-- Returns false when the key was already published on this channel.
+function EventBus.publish(bus: Bus, channel: string, event: Event): boolean
+	assert(type(event) == "table" and type(event.key) == "string", "event.key must be a string")
+	local queue: { Event }, seen: { [string]: boolean } = channelOf(bus, channel)
+	if seen[event.key] then
+		return false
+	end
+	local seenOrder = bus._seenOrder[channel]
+	if #seenOrder >= bus._maxSeen then
+		local oldest = table.remove(seenOrder, 1)
+		if oldest then
+			seen[oldest] = nil
+		end
+	end
+	seen[event.key] = true
+	table.insert(seenOrder, event.key)
+	insertByPriority(queue, event)
+	for _, listener in bus._subscribers[channel] do
+		listener(event)
+	end
+	return true
+end
+
+-- Draining frees the keys: a drained event may be published again.
+function EventBus.drain(bus: Bus, channel: string): { Event }
+	local queue: { Event } = channelOf(bus, channel)
+	local drained = table.clone(queue)
+	table.clear(bus._queues[channel])
+	local seen = bus._seen[channel]
+	for key in seen do
+		seen[key] = nil
+	end
+	table.clear(bus._seenOrder[channel])
+	return drained
+end
+
+local bus = EventBus.new()
+local received = {}
+bus:subscribe("notify", function(event)
+	table.insert(received, event.key)
+end)
+assert(bus:publish("notify", { key = "a", priority = 1 }))
+assert(not bus:publish("notify", { key = "a" }))
+assert(bus:publish("notify", { key = "b", priority = 5 }))
+assert(bus:publish("feed", { key = "a" }))
+local drained = bus:drain("notify")
+assert(#drained == 2 and drained[1].key == "b" and drained[2].key == "a")
+assert(#bus:drain("feed") == 1)
+assert(#received == 2)
+-- Drained keys are free again.
+assert(bus:publish("notify", { key = "a" }))
+assert(not bus:publish("notify", { key = "a" }))
+
+return table.freeze({ new = EventBus.new })
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="5">
+        <Properties>
+          <string name="Name">HudMatrix</string>
+          <string name="Source"><![CDATA[--!strict
+
+-- HUD visibility matrix from flow-state-machine.md section 4.
+-- V visible, H hidden, K contextual, P partial or censored.
+local V, H, K, P = "V", "H", "K", "P"
+
+local FIELDS = table.freeze({
+	"timer",
+	"objective",
+	"lockDot",
+	"roleChip",
+	"inventory",
+	"ability",
+	"stamina",
+	"feed",
+	"notify",
+	"pause",
+	"nameplate",
+	"highlight",
+})
+
+local MATRIX: { [string]: { string } } = {
+	MainMenu = { H, H, H, H, H, H, H, H, K, V, H, H },
+	Lobby = { H, H, H, H, H, H, H, K, V, V, V, H },
+	ClassSelect = { H, H, H, H, H, H, H, H, K, K, V, H },
+	ReadyGate = { H, H, H, H, H, H, H, K, V, V, V, H },
+	Countdown = { H, H, H, H, H, H, H, K, V, K, V, H },
+	RoleReveal = { H, K, H, V, H, H, H, H, V, K, H, H },
+	["Playing"] = { V, V, V, V, V, V, K, V, V, V, H, K },
+	["Playing:Neighbor"] = { V, V, V, V, V, V, K, V, V, V, H, K },
+	["Playing:Monster"] = { V, V, V, V, H, V, K, V, V, V, H, K },
+	Hidden = { V, P, H, P, H, K, H, P, K, V, H, H },
+	Transforming = { V, P, H, P, H, H, K, P, V, V, H, K },
+	Channeling = { V, V, K, V, K, H, K, V, K, V, H, K },
+	Stunned = { V, P, H, P, H, H, H, P, K, V, H, H },
+	Held = { V, P, H, P, H, K, K, P, V, K, H, V },
+	Captured = { V, P, H, P, H, H, H, P, V, V, H, V },
+	Escaped = { H, H, H, P, H, H, H, P, K, V, H, H },
+	Spectator = { V, H, P, H, H, H, H, P, K, V, H, H },
+	QueueSpectator = { V, H, P, H, H, H, H, P, K, V, H, H },
+	Ended = { H, H, H, V, H, H, H, K, V, V, V, H },
+}
+
+local function forState(stateName: string): { [string]: string }
+	local row = MATRIX[stateName]
+	assert(row, `unknown HUD state {stateName}`)
+	local result: { [string]: string } = {}
+	for index, field in FIELDS do
+		result[field] = row[index]
+	end
+	return result
+end
+
+-- Compact rows, used by tests and UI to detect permanent stacking.
+local function isVisible(stateName: string, field: string): boolean
+	local row = forState(stateName)
+	local value = row[field]
+	assert(value, `unknown HUD field {field}`)
+	return value == V
+end
+
+assert(forState("Playing").nameplate == H)
+assert(forState("Playing:Monster").inventory == H)
+assert(forState("Hidden").objective == P)
+assert(forState("Hidden").inventory == H)
+assert(forState("Lobby").nameplate == V)
+assert(isVisible("Countdown", "timer") == false)
+assert(isVisible("Captured", "highlight"))
+
+return table.freeze({
+	FIELDS = FIELDS,
+	forState = forState,
+	isVisible = isVisible,
+})
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="6">
+        <Properties>
+          <string name="Name">Payloads</string>
+          <string name="Source"><![CDATA[--!strict
+
+-- Public payloads may never carry these fields, at any depth.
+local FORBIDDEN_FIELDS: { [string]: boolean } = {
+	role = true,
+	Role = true,
+	neighborIdentity = true,
+	preferredClass = true,
+	PreferredClass = true,
+	keyPosition = true,
+	keySeed = true,
+	seed = true,
+	playerRole = true,
+	monster = true,
+}
+
+-- The one public payload: RoundStateMachine.publicSnapshot. Validator below enforces this shape.
+local PUBLIC_PAYLOADS = table.freeze({
+	PublicSnapshot = { "state", "roundId", "roster", "queueCount", "gate", "countdownEndsAt" },
+})
+
+local PRIVATE_PAYLOADS = table.freeze({
+	RolePayload = { "role", "className", "objective" },
+	OwnSelection = { "className" },
+})
+
+-- ponytail: salinan beku ROUND_STATES dari StateNames.RoundState kanonik, drift dijaga payload_test T-PAY-009, migrasi ClassSelect wajib update keduanya.
+local ROUND_STATES: { [string]: boolean } = table.freeze({
+	MainMenu = true,
+	Lobby = true,
+	ClassSelect = true,
+	ReadyGate = true,
+	Countdown = true,
+	RoleReveal = true,
+	Playing = true,
+	Ended = true,
+})
+
+local MAX_STRUCTURE_DEPTH = 8
+local MAX_STRUCTURE_VISITS = 1024
+
+local function findForbidden(
+	value: any,
+	path: string,
+	depth: number,
+	seen: { [any]: boolean },
+	budget: { count: number }
+): string?
+	if type(value) ~= "table" then
+		return nil
+	end
+	if depth > MAX_STRUCTURE_DEPTH then
+		return path
+	end
+	if seen[value] then
+		return path
+	end
+	budget.count += 1
+	if budget.count > MAX_STRUCTURE_VISITS then
+		return path
+	end
+	seen[value] = true
+	for key, child in value do
+		local childPath = path .. "." .. tostring(key)
+		if type(key) == "string" and FORBIDDEN_FIELDS[key] then
+			return childPath
+		end
+		local nested = findForbidden(child, childPath, depth + 1, seen, budget)
+		if nested then
+			return nested
+		end
+	end
+	seen[value] = nil
+	return nil
+end
+
+local SNAPSHOT_FIELDS: { [string]: boolean } = {
+	state = true,
+	roundId = true,
+	roster = true,
+	queueCount = true,
+	gate = true,
+	countdownEndsAt = true,
+}
+
+local ROSTER_FIELDS: { [string]: boolean } = {
+	name = true,
+	isBot = true,
+	ready = true,
+}
+
+local GATE_FIELDS: { [string]: boolean } = {
+	readyCount = true,
+	humanCount = true,
+}
+
+local FORBIDDEN_ROSTER_NAMES: { [string]: boolean } = {
+	neighbor = true,
+	kid = true,
+	scout = true,
+	detective = true,
+	bagger = true,
+	brave = true,
+	leader = true,
+}
+
+local function isValidRosterName(name: any): boolean
+	if type(name) ~= "string" then
+		return false
+	end
+	local length = #name
+	if length < 1 or length > 64 then
+		return false
+	end
+	if string.find(name, "[^%w_%-%.]") then
+		return false
+	end
+	if FORBIDDEN_ROSTER_NAMES[string.lower(name)] then
+		return false
+	end
+	if string.find(string.lower(name), "neighbor", 1, true) then
+		return false
+	end
+	return true
+end
+
+local function isIntegerInRange(value: any, min: number, max: number): boolean
+	return type(value) == "number"
+		and value == value
+		and value ~= math.huge
+		and value ~= -math.huge
+		and value == math.floor(value)
+		and value >= min
+		and value <= max
+end
+
+local function rosterDenseCount(roster: any): number?
+	local count = 0
+	for index in roster do
+		if type(index) ~= "number" or index ~= index or index ~= math.floor(index) or index < 1 then
+			return nil
+		end
+		count += 1
+		if count > 64 then
+			return nil
+		end
+	end
+	for index = 1, count do
+		if roster[index] == nil then
+			return nil
+		end
+	end
+	return count
+end
+
+-- Denylist stays second layer: a future field named role still fails even if shape code changes.
+local function assertPublic(payload: any): (boolean, string?)
+	if type(payload) ~= "table" then
+		return false, "payload must be a table"
+	end
+	if getmetatable(payload) ~= nil then
+		return false, "payload.metatable"
+	end
+	local forbidden = findForbidden(payload, "payload", 0, {}, { count = 0 })
+	if forbidden then
+		return false, forbidden
+	end
+	if
+		payload.state == nil
+		or payload.roundId == nil
+		or payload.roster == nil
+		or payload.queueCount == nil
+		or payload.gate == nil
+	then
+		return false, "payload missing required field"
+	end
+	for key in payload do
+		if type(key) ~= "string" or not SNAPSHOT_FIELDS[key] then
+			return false, "payload." .. tostring(key)
+		end
+	end
+	if type(payload.state) ~= "string" or not ROUND_STATES[payload.state] then
+		return false, "payload.state"
+	end
+	if not isIntegerInRange(payload.roundId, 0, 2147483647) then
+		return false, "payload.roundId"
+	end
+	if not isIntegerInRange(payload.queueCount, 0, 64) then
+		return false, "payload.queueCount"
+	end
+	if payload.countdownEndsAt ~= nil then
+		local endsAt = payload.countdownEndsAt
+		if
+			type(endsAt) ~= "number"
+			or endsAt ~= endsAt
+			or endsAt == math.huge
+			or endsAt == -math.huge
+			or endsAt < 0
+			or endsAt >= 9007199254740992
+		then
+			return false, "payload.countdownEndsAt"
+		end
+	end
+	if type(payload.roster) ~= "table" then
+		return false, "payload.roster must be a table"
+	end
+	if getmetatable(payload.roster) ~= nil then
+		return false, "payload.roster.metatable"
+	end
+	local rosterCount = rosterDenseCount(payload.roster)
+	if rosterCount == nil then
+		return false, "payload.roster"
+	end
+	for index = 1, rosterCount do
+		local entry = payload.roster[index]
+		if type(entry) ~= "table" then
+			return false, "payload.roster entry shape"
+		end
+		if getmetatable(entry) ~= nil then
+			return false, "payload.roster entry metatable"
+		end
+		if not isValidRosterName(entry.name) or type(entry.isBot) ~= "boolean" or type(entry.ready) ~= "boolean" then
+			return false, "payload.roster entry shape"
+		end
+		for key in entry do
+			if type(key) ~= "string" or not ROSTER_FIELDS[key] then
+				return false, "payload.roster entry." .. tostring(key)
+			end
+		end
+	end
+	if type(payload.gate) ~= "table" then
+		return false, "payload.gate must be a table"
+	end
+	if getmetatable(payload.gate) ~= nil then
+		return false, "payload.gate.metatable"
+	end
+	for key in payload.gate do
+		if type(key) ~= "string" or not GATE_FIELDS[key] then
+			return false, "payload.gate." .. tostring(key)
+		end
+	end
+	if not isIntegerInRange(payload.gate.readyCount, 0, 64) or not isIntegerInRange(payload.gate.humanCount, 0, 64) then
+		return false, "payload.gate shape"
+	end
+	if payload.gate.readyCount > payload.gate.humanCount then
+		return false, "payload.gate"
+	end
+	return true, nil
+end
+
+-- RolePayload is the only payload allowed to carry a role, and only to its owner.
+local function assertRolePayload(payload: any): (boolean, string?)
+	if type(payload) ~= "table" then
+		return false, "payload must be a table"
+	end
+	local ok, result, reason = pcall(function()
+		for key in payload do
+			if key ~= "role" and key ~= "className" and key ~= "objective" then
+				return false, "payload." .. tostring(key)
+			end
+		end
+		if payload.role ~= "Kid" and payload.role ~= "Neighbor" then
+			return false, "payload.role"
+		end
+		for _, field in { "className", "objective" } do
+			local value = payload[field]
+			if value ~= nil and (type(value) ~= "string" or #value > 256) then
+				return false, "payload." .. field
+			end
+		end
+		return true, nil
+	end)
+	if not ok then
+		return false, "payload hostile"
+	end
+	return result, reason
+end
+
+local validSnapshot: any = {
+	state = "Lobby",
+	roundId = 1,
+	roster = { { name = "a", isBot = false, ready = true } },
+	queueCount = 0,
+	gate = { readyCount = 1, humanCount = 1 },
+	countdownEndsAt = nil,
+}
+local ok, path = assertPublic(validSnapshot)
+assert(ok and path == nil, tostring(path))
+assert(not assertPublic({ note = "bot1 adalah Neighbor" }))
+assert(not assertPublic({
+	state = "Lobby",
+	roundId = 1,
+	roster = { { name = "a", isBot = false, ready = true } },
+	queueCount = 0,
+	gate = { readyCount = 1, humanCount = 1 },
+	extra = true,
+}))
+assert(not assertPublic({
+	state = "Lobby",
+	roundId = 1,
+	roster = { { name = "a", isBot = false, ready = true, role = "Neighbor" } },
+	queueCount = 0,
+	gate = { readyCount = 1, humanCount = 1 },
+}))
+assert(not assertPublic({
+	state = "Lobby",
+	roundId = 1,
+	roster = { { name = "Neighbor", isBot = false, ready = true } },
+	queueCount = 0,
+	gate = { readyCount = 1, humanCount = 1 },
+}))
+local badState = table.clone(validSnapshot)
+badState.state = "FakeState123"
+assert(not assertPublic(badState))
+local nanRound = table.clone(validSnapshot)
+nanRound.roundId = 0 / 0
+assert(not assertPublic(nanRound))
+local badName = table.clone(validSnapshot)
+badName.roster = { { name = "NEIGHBOR", isBot = false, ready = true } }
+assert(not assertPublic(badName))
+local cyclic: any = table.clone(validSnapshot)
+cyclic.self = cyclic
+assert(not assertPublic(cyclic))
+assert(assertRolePayload({ role = "Kid", className = "Scout" }))
+assert(not assertRolePayload({ className = "Scout" }))
+assert(not assertRolePayload({ role = "Monster" }))
+assert(not assertRolePayload({ role = "Kid", neighborIdentity = "kid2" }))
+
+return table.freeze({
+	PUBLIC_PAYLOADS = PUBLIC_PAYLOADS,
+	PRIVATE_PAYLOADS = PRIVATE_PAYLOADS,
+	FORBIDDEN_FIELDS = table.freeze(FORBIDDEN_FIELDS),
+	ROUND_STATES = ROUND_STATES,
+	assertPublic = assertPublic,
+	assertRolePayload = assertRolePayload,
+})
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="7">
+        <Properties>
+          <string name="Name">StateNames</string>
+          <string name="Source"><![CDATA[--!strict
+
+local RoundState: { [string]: string } = table.freeze({
+	MainMenu = "MainMenu",
+	Lobby = "Lobby",
+	ClassSelect = "ClassSelect",
+	ReadyGate = "ReadyGate",
+	Countdown = "Countdown",
+	RoleReveal = "RoleReveal",
+	Playing = "Playing",
+	Ended = "Ended",
+} :: { [string]: string })
+
+local PlayerState: { [string]: string } = table.freeze({
+	Active = "Active",
+	Hidden = "Hidden",
+	Channeling = "Channeling",
+	Transforming = "Transforming",
+	Stunned = "Stunned",
+	Held = "Held",
+	Captured = "Captured",
+	Escaped = "Escaped",
+	Spectator = "Spectator",
+	QueueSpectator = "QueueSpectator",
+} :: { [string]: string })
+
+-- Base priority, highest first, same order as flow-state-machine 1.3.
+-- Terminal Escaped/Captured sit below Spectator but still never yield to Held.
+local BASE_PRIORITY = table.freeze({
+	PlayerState.QueueSpectator,
+	PlayerState.Spectator,
+	PlayerState.Escaped,
+	PlayerState.Captured,
+	PlayerState.Held,
+	PlayerState.Active,
+})
+
+local BASE_RANK: { [string]: number } = {}
+for index, name in BASE_PRIORITY do
+	BASE_RANK[name] = index
+end
+
+local OVERLAY_RULES: { [string]: { [string]: boolean } } = {
+	[PlayerState.Active] = {
+		[PlayerState.Hidden] = true,
+		[PlayerState.Channeling] = true,
+		[PlayerState.Transforming] = true,
+		[PlayerState.Stunned] = true,
+	},
+	[PlayerState.Held] = {
+		[PlayerState.Stunned] = true,
+	},
+	[PlayerState.Channeling] = {
+		[PlayerState.Stunned] = true,
+	},
+	[PlayerState.Transforming] = {
+		[PlayerState.Stunned] = true,
+	},
+}
+
+local function isRoundState(name: string): boolean
+	return RoundState[name] ~= nil
+end
+
+local function isPlayerState(name: string): boolean
+	return PlayerState[name] ~= nil
+end
+
+-- True when `overlay` may temporarily sit on top of `base`.
+local function canOverlay(base: string, overlay: string): boolean
+	local rules = OVERLAY_RULES[base]
+	return rules ~= nil and rules[overlay] == true
+end
+
+-- True when `incoming` persists over `current` as a base state.
+local function outranks(incoming: string, current: string): boolean
+	local incomingRank = BASE_RANK[incoming]
+	local currentRank = BASE_RANK[current]
+	if incomingRank == nil or currentRank == nil then
+		return false
+	end
+	return incomingRank < currentRank
+end
+
+local StateNames = table.freeze({
+	RoundState = RoundState,
+	PlayerState = PlayerState,
+	isRoundState = isRoundState,
+	isPlayerState = isPlayerState,
+	canOverlay = canOverlay,
+	outranks = outranks,
+})
+
+assert(canOverlay(PlayerState.Active, PlayerState.Hidden))
+assert(canOverlay(PlayerState.Active, PlayerState.Stunned))
+assert(canOverlay(PlayerState.Channeling, PlayerState.Stunned))
+assert(not canOverlay(PlayerState.Captured, PlayerState.Held))
+assert(not canOverlay(PlayerState.Escaped, PlayerState.Held))
+assert(not canOverlay(PlayerState.QueueSpectator, PlayerState.Stunned))
+assert(not canOverlay(PlayerState.Held, PlayerState.Hidden))
+assert(outranks(PlayerState.Escaped, PlayerState.Held))
+assert(outranks(PlayerState.Captured, PlayerState.Held))
+assert(not outranks(PlayerState.Held, PlayerState.Captured))
+
+return StateNames
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="8">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Folder" referent="9">
+      <Properties>
+        <string name="Name">Server</string>
+      </Properties>
+      <Item class="Script" referent="10">
+        <Properties>
+          <string name="Name">Main</string>
+          <token name="RunContext">0</token>
+          <string name="Source"><![CDATA[--!nonstrict
+
+-- Roblox glue only: remotes, intent validation, public payload fan-out, private role stub.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+
+Lighting.ClockTime = 0.2
+Lighting.GeographicLatitude = 45
+Lighting.Ambient = Color3.fromRGB(13, 15, 31)
+Lighting.OutdoorAmbient = Color3.fromRGB(20, 23, 36)
+Lighting.FogColor = Color3.fromRGB(18, 23, 41)
+Lighting.FogStart = 40
+Lighting.FogEnd = 220
+
+local function part(name: string, size: Vector3, pos: Vector3, color: Color3, collide: boolean?)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Anchored = true
+	p.CanCollide = collide ~= false
+	p.Size = size
+	p.Position = pos
+	p.Color = color
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Parent = Workspace
+	return p
+end
+
+local oldMap = Workspace:FindFirstChild("SNMap")
+if oldMap then
+	oldMap:Destroy()
+end
+local map = Instance.new("Folder")
+map.Name = "SNMap"
+map.Parent = Workspace
+
+local function mpart(name: string, size: Vector3, pos: Vector3, color: Color3, collide: boolean?)
+	local p = part(name, size, pos, color, collide)
+	p.Parent = map
+	return p
+end
+
+mpart("Baseplate", Vector3.new(160, 1, 160), Vector3.new(0, -0.5, 0), Color3.fromRGB(28, 38, 28))
+mpart("LobbyPorch", Vector3.new(40, 1, 10), Vector3.new(0, 0.55, 24), Color3.fromRGB(82, 61, 43))
+mpart("HouseFoundation", Vector3.new(57, 1, 45), Vector3.new(0, 0.55, -4), Color3.fromRGB(71, 69, 64))
+mpart("FoyerFloor", Vector3.new(18, 1, 22), Vector3.new(-13, 1.05, 6), Color3.fromRGB(107, 77, 48))
+mpart("LivingFloor", Vector3.new(20, 1, 22), Vector3.new(14, 1.05, 6), Color3.fromRGB(97, 66, 46))
+mpart("BasementDoor", Vector3.new(6, 7, 1), Vector3.new(0, 4.6, -12), Color3.fromRGB(41, 56, 51))
+mpart("BasementPit", Vector3.new(17, 1, 15), Vector3.new(0, -9.5, -20), Color3.fromRGB(31, 41, 36))
+mpart("FrontWallLeft", Vector3.new(24, 10, 1), Vector3.new(-16.5, 6, 18.5), Color3.fromRGB(92, 61, 48))
+mpart("FrontWallRight", Vector3.new(24, 10, 1), Vector3.new(16.5, 6, 18.5), Color3.fromRGB(92, 61, 48))
+mpart("FrontWallTop", Vector3.new(9, 3, 1), Vector3.new(0, 9.5, 18.5), Color3.fromRGB(92, 61, 48))
+mpart("BackWall", Vector3.new(57, 10, 1), Vector3.new(0, 6, -26.5), Color3.fromRGB(84, 56, 46))
+mpart("LeftWall", Vector3.new(1, 10, 45), Vector3.new(-28.5, 6, -4), Color3.fromRGB(84, 56, 46))
+mpart("RightWall", Vector3.new(1, 10, 45), Vector3.new(28.5, 6, -4), Color3.fromRGB(84, 56, 46))
+mpart("Roof", Vector3.new(60, 1, 48), Vector3.new(0, 11.5, -4), Color3.fromRGB(33, 36, 46))
+mpart("HedgeFront", Vector3.new(56, 5.2, 2), Vector3.new(0, 3.1, 54), Color3.fromRGB(26, 51, 28))
+
+local spawn = Instance.new("SpawnLocation")
+spawn.Name = "LobbySpawn"
+spawn.Anchored = true
+spawn.Size = Vector3.new(24, 1, 24)
+spawn.Position = Vector3.new(0, 0.6, 42)
+spawn.Color = Color3.fromRGB(89, 69, 48)
+spawn.AllowTeamChangeOnTouch = false
+spawn.Enabled = true
+spawn.Duration = 0
+spawn.Neutral = true
+spawn.TopSurface = Enum.SurfaceType.Smooth
+spawn.BottomSurface = Enum.SurfaceType.Smooth
+spawn.Parent = map
+
+local lantern = mpart(
+	"LobbyLantern",
+	Vector3.new(1, 1, 1),
+	Vector3.new(0, 4, 42),
+	Color3.fromRGB(255, 205, 112),
+	false
+)
+local lanternLight = Instance.new("PointLight")
+lanternLight.Color = Color3.fromRGB(255, 205, 112)
+lanternLight.Brightness = 2
+lanternLight.Range = 32
+lanternLight.Parent = lantern
+
+local basementGlow = mpart(
+	"BasementGlow",
+	Vector3.new(1, 1, 1),
+	Vector3.new(0, -3, -20),
+	Color3.fromRGB(115, 242, 204),
+	false
+)
+local basementLight = Instance.new("PointLight")
+basementLight.Color = Color3.fromRGB(115, 242, 204)
+basementLight.Brightness = 1.2
+basementLight.Range = 26
+basementLight.Parent = basementGlow
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local StateNames = require(Shared.StateNames)
+local Payloads = require(Shared.Payloads)
+local RoundStateMachine = require(ServerScriptService.Server.RoundStateMachine)
+
+local VALID_INTENTS = table.freeze({
+	EnterLobby = true,
+	OpenClassCard = true,
+	CloseClass = true,
+	Ready = true,
+	Unready = true,
+	Rematch = true,
+	Menu = true,
+})
+
+local INTENT_BUDGET = 10
+local INTENT_WINDOW = 1
+local BOT_IDS = { "bot1", "bot2" }
+
+local rng = Random.new()
+local machine = RoundStateMachine.new({
+	now = os.clock,
+	roundState = StateNames.RoundState,
+	random = function(n)
+		return rng:NextInteger(1, n)
+	end,
+})
+local intents = Instance.new("RemoteEvent")
+intents.Name = "RoundIntent"
+intents.Parent = ReplicatedStorage
+
+local publicState = Instance.new("RemoteEvent")
+publicState.Name = "RoundPublic"
+publicState.Parent = ReplicatedStorage
+
+local privateState = Instance.new("RemoteEvent")
+privateState.Name = "RoundPrivate"
+privateState.Parent = ReplicatedStorage
+
+local function idOf(player): string
+	return tostring(player.UserId)
+end
+
+local function broadcast(): boolean
+	local snapshot = machine:publicSnapshot()
+	local ok, path = Payloads.assertPublic(snapshot)
+	if not ok then
+		warn(`public snapshot rejected at {path}`)
+		return false
+	end
+	publicState:FireAllClients(snapshot)
+	return true
+end
+
+local function sendPrivate(player)
+	local payload = machine:rolePayloadFor(idOf(player))
+	if payload then
+		local ok, path = Payloads.assertRolePayload(payload)
+		if not ok then
+			warn(`private payload rejected for player {player.UserId} at {path}`)
+			return
+		end
+		privateState:FireClient(player, payload)
+	end
+end
+
+-- ponytail: public broadcast retry flag; retries in driver tick until success.
+local publicDirty = false
+
+local buckets: { [any]: { count: number, start: number } } = {}
+
+local function withinBudget(player): boolean
+	local bucket = buckets[player]
+	local now = os.clock()
+	if not bucket or now - bucket.start >= INTENT_WINDOW then
+		buckets[player] = { count = 1, start = now }
+		return true
+	end
+	bucket.count += 1
+	return bucket.count <= INTENT_BUDGET
+end
+
+local function applyIntent(player, intent: string): (boolean, string)
+	local id = idOf(player)
+	if intent == "EnterLobby" then
+		return machine:enterLobby(id)
+	elseif intent == "OpenClassCard" then
+		return machine:openClass(id)
+	elseif intent == "CloseClass" then
+		return machine:closeClass(id)
+	elseif intent == "Ready" then
+		return machine:setReady(id, true)
+	elseif intent == "Unready" then
+		return machine:setReady(id, false)
+	elseif intent == "Rematch" then
+		return machine:rematch(id)
+	elseif intent == "Menu" then
+		-- Per-player leave. backToMenu() is server-wide and must never be reachable from one client.
+		local state = machine:state()
+		if
+			state == StateNames.RoundState.Lobby
+			or state == StateNames.RoundState.ClassSelect
+			or state == StateNames.RoundState.ReadyGate
+		then
+			return machine:leaveLobby(id)
+		end
+		return machine:removePlayer(id)
+	end
+	return false, "unknown intent"
+end
+
+intents.OnServerEvent:Connect(function(player, intent: any)
+	if type(intent) ~= "string" or not VALID_INTENTS[intent] then
+		return
+	end
+	if not withinBudget(player) then
+		return
+	end
+	local ok, reason = applyIntent(player, intent)
+	if not ok then
+		warn(`intent rejected {intent}: {reason}`)
+		privateState:FireClient(player, { key = "intent", text = "Aksi tidak bisa dilakukan sekarang." })
+	end
+	sendPrivate(player)
+	if broadcast() then
+		publicDirty = false
+	else
+		publicDirty = true
+		warn("intent broadcast rejected")
+	end
+end)
+
+Players.PlayerAdded:Connect(function(player)
+	-- Join lands in MainMenu. Only the EnterLobby intent puts a player in the lobby (R1).
+	sendPrivate(player)
+	if broadcast() then
+		publicDirty = false
+	else
+		publicDirty = true
+		warn("PlayerAdded broadcast rejected")
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	buckets[player] = nil
+	machine:removePlayer(idOf(player))
+	if broadcast() then
+		publicDirty = false
+	else
+		publicDirty = true
+		warn("PlayerRemoving broadcast rejected")
+	end
+end)
+
+for _, player in Players:GetPlayers() do
+	sendPrivate(player)
+end
+for _, botId in BOT_IDS do
+	machine:enterLobby(botId, true)
+end
+if broadcast() then
+	publicDirty = false
+else
+	publicDirty = true
+	warn("boot broadcast rejected")
+end
+
+-- Server driver: advances Countdown and RoleReveal on time. endRound stays a stub until a win condition exists.
+local DRIVER_TICK = 0.1
+
+task.spawn(function()
+	while true do
+		task.wait(DRIVER_TICK)
+		local state = machine:state()
+		local advanced = false
+		if state == StateNames.RoundState.Countdown then
+			local endsAt = machine:countdownStatus().endsAt
+			if endsAt and os.clock() >= endsAt then
+				advanced = machine:finishCountdown()
+			end
+		elseif state == StateNames.RoundState.RoleReveal then
+			local endsAt = machine:revealStatus().endsAt
+			if endsAt and os.clock() >= endsAt then
+				advanced = machine:revealDone()
+			end
+		end
+		-- Broadcast on any state change, including a denied finish that cancelled or settled. Retries via publicDirty until success.
+		if machine:state() ~= state or advanced or publicDirty then
+			-- Private first, then broadcast, same as every other path. Private is idempotent on retry.
+			for _, player in Players:GetPlayers() do
+				sendPrivate(player)
+			end
+			if broadcast() then
+				publicDirty = false
+			else
+				publicDirty = true
+				warn("driver broadcast rejected")
+			end
+		end
+	end
+end)
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="11">
+        <Properties>
+          <string name="Name">RoundStateMachine</string>
+          <string name="Source"><![CDATA[--!strict
+
+-- Pure round state machine. No Roblox API, no os.clock: time, clock, and the state enum are injected.
+local RoundStateMachine = {}
+RoundStateMachine.__index = RoundStateMachine
+
+local DEFAULT_COUNTDOWN_SECONDS = 15
+-- Owner decision still open: reveal length is a named constant, not a magic number.
+local DEFAULT_REVEAL_SECONDS = 4.5
+
+export type Participant = {
+	id: string,
+	isBot: boolean,
+	ready: boolean,
+}
+
+export type Queued = {
+	id: string,
+	isBot: boolean,
+}
+
+export type Options = {
+	now: (() -> number)?,
+	countdownSeconds: number?,
+	revealSeconds: number?,
+	roundState: { [string]: string }?,
+	assignRoles: (
+		(participants: { Participant }, roundId: number, random: ((number) -> number)?) -> { [string]: any }
+	)?,
+	random: ((n: number) -> number)?,
+}
+
+-- Neighbor is always a human when one exists, never a bot, and never decided by join order.
+local function defaultAssignRoles(
+	participants: { Participant },
+	roundId: number,
+	random: ((number) -> number)?
+): { [string]: any }?
+	local humans = {}
+	for _, participant in participants do
+		if not participant.isBot then
+			table.insert(humans, participant.id)
+		end
+	end
+	local neighborId = nil
+	if #humans > 0 then
+		if not random then
+			return nil
+		end
+		local pick = random(#humans)
+		neighborId = humans[math.clamp(pick, 1, #humans)]
+	end
+	local roles: { [string]: any } = {}
+	for _, participant in participants do
+		if participant.id == neighborId then
+			roles[participant.id] = {
+				role = "Neighbor",
+				className = "Neighbor",
+				objective = "Pura-pura jadi Kid, kunci basement, jangan sampai ketahuan.",
+			}
+		else
+			roles[participant.id] = {
+				role = "Kid",
+				className = "Scout",
+				objective = "Cari kunci berwarna, buka basement, escape sebelum waktu habis.",
+			}
+		end
+	end
+	return roles
+end
+
+function RoundStateMachine.new(options: Options?)
+	local opts: Options = options or {}
+	-- Injected in Roblox, relative require in Luau CLI tests.
+	local RoundState: { [string]: string } = opts.roundState or require("../shared/StateNames").RoundState
+	local machine: any = setmetatable({
+		_states = RoundState,
+		_state = RoundState.MainMenu,
+		_now = opts.now or function(): number
+			return 0
+		end,
+		_countdownSeconds = opts.countdownSeconds or DEFAULT_COUNTDOWN_SECONDS,
+		_revealSeconds = opts.revealSeconds or DEFAULT_REVEAL_SECONDS,
+		_random = opts.random,
+		_assignRoles = opts.assignRoles or defaultAssignRoles,
+		_roster = {} :: { [string]: Participant },
+		_order = {} :: { string },
+		_queue = {} :: { Queued },
+		_gate = { readyCount = 0, humanCount = 0 } :: { readyCount: number, humanCount: number },
+		_snapshot = nil :: { string }?,
+		_countdownEndsAt = nil :: number?,
+		_revealEndsAt = nil :: number?,
+		_roundId = 0,
+		_roles = {} :: { [string]: any },
+		_endScreen = {} :: { [string]: boolean },
+		_rematchVotes = {} :: { [string]: boolean },
+		_classOpener = nil :: string?,
+	}, RoundStateMachine) :: any
+	return machine
+end
+
+function RoundStateMachine.state(self: any): string
+	return self._state
+end
+
+function RoundStateMachine.participant(self: any, id: string): Participant?
+	return self._roster[id]
+end
+
+function RoundStateMachine.queueSpectators(self: any): { string }
+	local ids = {}
+	for _, queued in self._queue do
+		table.insert(ids, queued.id)
+	end
+	return ids
+end
+
+function RoundStateMachine.gateStatus(self: any): { readyCount: number, humanCount: number, open: boolean }
+	return {
+		readyCount = self._gate.readyCount,
+		humanCount = self._gate.humanCount,
+		open = self._gate.humanCount > 0 and self._gate.readyCount == self._gate.humanCount,
+	}
+end
+
+function RoundStateMachine.countdownStatus(self: any): { endsAt: number?, snapshot: { string }? }
+	return {
+		endsAt = self._countdownEndsAt,
+		snapshot = self._snapshot and table.clone(self._snapshot) or nil,
+	}
+end
+
+function RoundStateMachine.revealStatus(self: any): { endsAt: number? }
+	return { endsAt = self._revealEndsAt }
+end
+
+function RoundStateMachine.revealSeconds(self: any): number
+	return self._revealSeconds
+end
+
+local function participantsInOrder(self: any): { Participant }
+	local list = {}
+	for _, id in self._order do
+		local participant = self._roster[id]
+		if participant then
+			table.insert(list, participant)
+		end
+	end
+	return list
+end
+
+local function humanCount(self: any): number
+	local count = 0
+	for _, participant in participantsInOrder(self) do
+		if not participant.isBot then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Empty room rule: no humans means MainMenu unless bots are still around to keep a Lobby.
+local function settleEmptyRoom(self: any)
+	if humanCount(self) > 0 then
+		return
+	end
+	if #self._order > 0 then
+		self._state = self._states.Lobby
+	else
+		self._state = self._states.MainMenu
+	end
+end
+
+local function refreshGate(self: any)
+	local humanCount = 0
+	local readyCount = 0
+	for _, participant in participantsInOrder(self) do
+		if not participant.isBot then
+			humanCount += 1
+			if participant.ready then
+				readyCount += 1
+			end
+		end
+	end
+	self._gate = { readyCount = readyCount, humanCount = humanCount }
+end
+
+local function removeFromOrder(self: any, id: string)
+	local kept = {}
+	for _, otherId in self._order do
+		if otherId ~= id then
+			table.insert(kept, otherId)
+		end
+	end
+	self._order = kept
+end
+
+local function enqueue(self: any, id: string, isBot: boolean): boolean
+	for _, queued in self._queue do
+		if queued.id == id then
+			return false
+		end
+	end
+	table.insert(self._queue, { id = id, isBot = isBot })
+	return true
+end
+
+-- Round ended or countdown cancelled: waiting players return to the lobby.
+local function admitQueued(self: any)
+	for _, queued in self._queue do
+		if not self._roster[queued.id] then
+			self._roster[queued.id] = { id = queued.id, isBot = queued.isBot, ready = false }
+			table.insert(self._order, queued.id)
+		end
+	end
+	table.clear(self._queue)
+end
+
+local function snapshotValid(self: any): boolean
+	local snapshot = self._snapshot
+	if not snapshot then
+		return false
+	end
+	if #snapshot ~= #self._order then
+		return false
+	end
+	for _, id in snapshot do
+		local participant = self._roster[id]
+		if not participant or (not participant.isBot and not participant.ready) then
+			return false
+		end
+	end
+	return true
+end
+
+local function startCountdown(self: any)
+	refreshGate(self)
+	self._snapshot = {}
+	for _, participant in participantsInOrder(self) do
+		table.insert(self._snapshot, participant.id)
+	end
+	self._roundId += 1
+	self._countdownEndsAt = self._now() + self._countdownSeconds
+	self._state = self._states.Countdown
+end
+
+-- Ready resets after cancel so the gate cannot reopen into a countdown loop. Owner decision still open.
+local function cancelCountdown(self: any)
+	self._state = self._states.Lobby
+	self._snapshot = nil
+	self._countdownEndsAt = nil
+	self._roles = {}
+	admitQueued(self)
+	for _, participant in participantsInOrder(self) do
+		participant.ready = false
+	end
+	refreshGate(self)
+end
+
+-- R1. Joins during Countdown, RoleReveal, or Playing become QueueSpectator (L4).
+function RoundStateMachine.enterLobby(self: any, id: string, isBot: boolean?): (boolean, string)
+	local state = self._state
+	if state == self._states.Countdown or state == self._states.RoleReveal or state == self._states.Playing then
+		if self._roster[id] then
+			return true, "QueueSpectator"
+		end
+		if enqueue(self, id, isBot == true) then
+			return true, "QueueSpectator"
+		end
+		return false, "already in round"
+	end
+	if state ~= self._states.MainMenu and state ~= self._states.Lobby and state ~= self._states.Ended then
+		return false, `cannot enter lobby from {state}`
+	end
+	if self._roster[id] then
+		return false, "already in lobby"
+	end
+	self._roster[id] = { id = id, isBot = isBot == true, ready = false }
+	table.insert(self._order, id)
+	if state == self._states.MainMenu then
+		self._state = self._states.Lobby
+	end
+	refreshGate(self)
+	return true, self._state
+end
+
+-- R13
+function RoundStateMachine.leaveLobby(self: any, id: string): (boolean, string)
+	local state = self._state
+	if state ~= self._states.Lobby and state ~= self._states.ClassSelect and state ~= self._states.ReadyGate then
+		return false, `cannot leave lobby from {state}`
+	end
+	if not self._roster[id] then
+		return false, "not in lobby"
+	end
+	self._roster[id] = nil
+	self._roles[id] = nil
+	removeFromOrder(self, id)
+	if self._classOpener == id then
+		self._classOpener = nil
+		if self._state == self._states.ClassSelect then
+			self._state = self._states.Lobby
+		end
+	end
+	refreshGate(self)
+	settleEmptyRoom(self)
+	return true, self._state
+end
+
+-- R2. ClassSelect is global: if the opener leaves, nobody is left holding the card.
+function RoundStateMachine.openClass(self: any, id: string): (boolean, string)
+	if self._state ~= self._states.Lobby then
+		return false, `cannot open class from {self._state}`
+	end
+	if not self._roster[id] then
+		return false, "not in lobby"
+	end
+	self._state = self._states.ClassSelect
+	self._classOpener = id
+	return true, self._state
+end
+
+-- R3. Only the opener closes the card, unless the opener already left (release handled elsewhere).
+function RoundStateMachine.closeClass(self: any, id: string?): (boolean, string)
+	if self._state ~= self._states.ClassSelect then
+		return false, `cannot close class from {self._state}`
+	end
+	if self._classOpener ~= nil and id ~= self._classOpener then
+		return false, "only opener can close class card"
+	end
+	self._state = self._states.Lobby
+	self._classOpener = nil
+	return true, self._state
+end
+
+-- R4, R5, R6, R7. Bots may be ready but never open the gate (L3).
+function RoundStateMachine.setReady(self: any, id: string, ready: boolean): (boolean, string)
+	local state = self._state
+	if state ~= self._states.Lobby and state ~= self._states.ReadyGate and state ~= self._states.Countdown then
+		return false, `cannot change ready from {state}`
+	end
+	local participant = self._roster[id]
+	if not participant then
+		return false, "not in lobby"
+	end
+	-- Bots may be ready but never open, hold, or cancel the gate (L3).
+	if participant.isBot then
+		participant.ready = ready
+		refreshGate(self)
+		return true, self._state
+	end
+	if state == self._states.Countdown then
+		if ready then
+			return true, self._state
+		end
+		cancelCountdown(self)
+		return true, self._state
+	end
+	participant.ready = ready
+	refreshGate(self)
+	if self._gate.humanCount == 0 or not ready then
+		self._state = self._states.Lobby
+	elseif self._gate.readyCount == self._gate.humanCount then
+		startCountdown(self)
+	else
+		self._state = self._states.ReadyGate
+	end
+	return true, self._state
+end
+
+-- R7
+function RoundStateMachine.cancelCountdown(self: any): (boolean, string)
+	if self._state ~= self._states.Countdown then
+		return false, `cannot cancel countdown from {self._state}`
+	end
+	cancelCountdown(self)
+	return true, self._state
+end
+
+-- R8
+function RoundStateMachine.finishCountdown(self: any): (boolean, string)
+	if self._state ~= self._states.Countdown then
+		return false, `cannot finish countdown from {self._state}`
+	end
+	if not snapshotValid(self) then
+		cancelCountdown(self)
+		return false, "roster changed"
+	end
+	if self._now() < (self._countdownEndsAt or 0) then
+		return false, "countdown not finished"
+	end
+	if humanCount(self) == 0 then
+		cancelCountdown(self)
+		return false, "no humans"
+	end
+	local roles = self._assignRoles(participantsInOrder(self), self._roundId, self._random)
+	if roles == nil then
+		cancelCountdown(self)
+		return false, "assign failed"
+	end
+	self._roles = roles
+	self._countdownEndsAt = nil
+	self._revealEndsAt = self._now() + self._revealSeconds
+	self._state = self._states.RoleReveal
+	return true, self._state
+end
+
+-- R9. Empty reveal never enters Playing.
+function RoundStateMachine.revealDone(self: any): (boolean, string)
+	if self._state ~= self._states.RoleReveal then
+		return false, `cannot finish reveal from {self._state}`
+	end
+	if humanCount(self) == 0 then
+		settleEmptyRoom(self)
+		return false, "no humans"
+	end
+	self._revealEndsAt = nil
+	self._state = self._states.Playing
+	return true, self._state
+end
+
+-- Ended with no human able to act on the end screen is a softlock, so leave it: bots never vote.
+local function leaveEndedIfUnreachable(self: any): boolean
+	if self._state ~= self._states.Ended then
+		return false
+	end
+	for id in self._endScreen do
+		local participant = self._roster[id]
+		if participant and not participant.isBot then
+			return false
+		end
+	end
+	self._endScreen = {}
+	self._rematchVotes = {}
+	self._snapshot = nil
+	self._countdownEndsAt = nil
+	self._revealEndsAt = nil
+	self._roles = {}
+	for _, participant in participantsInOrder(self) do
+		participant.ready = false
+	end
+	refreshGate(self)
+	-- Anyone left is no longer on an end screen, so the room is a fresh lobby, not Ended.
+	self._state = if #self._order > 0 then self._states.Lobby else self._states.MainMenu
+	return true
+end
+
+-- R10, R14
+function RoundStateMachine.endRound(self: any, reason: string): (boolean, string)
+	if self._state ~= self._states.Playing then
+		return false, `cannot end round from {self._state}`
+	end
+	self._state = self._states.Ended
+	local snapshotSet = {}
+	for _, id in self._snapshot or {} do
+		snapshotSet[id] = true
+	end
+	admitQueued(self)
+	self._endScreen = {}
+	for _, participant in participantsInOrder(self) do
+		if snapshotSet[participant.id] then
+			self._endScreen[participant.id] = true
+		end
+	end
+	self._rematchVotes = {}
+	leaveEndedIfUnreachable(self)
+	return true, self._state
+end
+
+function RoundStateMachine.rematchStatus(self: any): { votes: number, needed: number, denominator: number }
+	local denominator = 0
+	for id in self._endScreen do
+		local participant = self._roster[id]
+		if participant and not participant.isBot then
+			denominator += 1
+		end
+	end
+	local votes = 0
+	for id in self._rematchVotes do
+		if self._endScreen[id] then
+			votes += 1
+		end
+	end
+	return {
+		votes = votes,
+		needed = math.floor(denominator / 2) + 1,
+		denominator = denominator,
+	}
+end
+
+local function evaluateRematch(self: any): boolean
+	if self._state ~= self._states.Ended then
+		return false
+	end
+	local status = self:rematchStatus()
+	if status.denominator == 0 or status.votes < status.needed then
+		return false
+	end
+	self._state = self._states.Lobby
+	self._endScreen = {}
+	self._rematchVotes = {}
+	self._snapshot = nil
+	self._countdownEndsAt = nil
+	self._roles = {}
+	for _, participant in participantsInOrder(self) do
+		participant.ready = false
+	end
+	refreshGate(self)
+	return true
+end
+
+-- R11. Denominator is the end screen only, re-evaluated on every leave.
+function RoundStateMachine.rematch(self: any, id: string): (boolean, string)
+	if self._state ~= self._states.Ended then
+		return false, `cannot rematch from {self._state}`
+	end
+	if not self._endScreen[id] then
+		return false, "not on end screen"
+	end
+	self._rematchVotes[id] = true
+	if evaluateRematch(self) then
+		return true, self._state
+	end
+	local status = self:rematchStatus()
+	return true, `vote {status.votes}/{status.needed}`
+end
+
+-- R12
+function RoundStateMachine.backToMenu(self: any): (boolean, string)
+	if self._state ~= self._states.Ended then
+		return false, `cannot go to menu from {self._state}`
+	end
+	self._state = self._states.MainMenu
+	self._roster = {}
+	self._order = {}
+	self._queue = {}
+	self._endScreen = {}
+	self._rematchVotes = {}
+	self._roles = {}
+	self._snapshot = nil
+	self._countdownEndsAt = nil
+	refreshGate(self)
+	return true, self._state
+end
+
+-- Disconnect or explicit leave. Countdown cancels (R7), Playing ends when no human is left (R14).
+function RoundStateMachine.removePlayer(self: any, id: string): (boolean, string)
+	for index, queued in self._queue do
+		if queued.id == id then
+			table.remove(self._queue, index)
+			self._roles[id] = nil
+			return true, "QueueSpectator removed"
+		end
+	end
+	if not self._roster[id] then
+		return false, "not in round"
+	end
+	self._roles[id] = nil
+	if self._state == self._states.Countdown then
+		self._roster[id] = nil
+		removeFromOrder(self, id)
+		cancelCountdown(self)
+		return true, self._state
+	end
+	self._roster[id] = nil
+	removeFromOrder(self, id)
+	local state = self._state
+	if state == self._states.RoleReveal then
+		-- Empty reveal never enters Playing with no roster.
+		if humanCount(self) == 0 then
+			self._roles = {}
+			self._snapshot = nil
+			self._revealEndsAt = nil
+			self._state = self._states.Lobby
+			admitQueued(self)
+			for _, participant in participantsInOrder(self) do
+				participant.ready = false
+			end
+			refreshGate(self)
+			settleEmptyRoom(self)
+		end
+		return true, self._state
+	end
+	if state == self._states.Ended then
+		self._endScreen[id] = nil
+		if evaluateRematch(self) then
+			return true, self._state
+		end
+		if leaveEndedIfUnreachable(self) then
+			return true, self._state
+		end
+	end
+	if self._classOpener == id then
+		self._classOpener = nil
+		if self._state == self._states.ClassSelect then
+			self._state = self._states.Lobby
+		end
+	end
+	refreshGate(self)
+	state = self._state
+	if state == self._states.Lobby or state == self._states.ReadyGate or state == self._states.ClassSelect then
+		settleEmptyRoom(self)
+	elseif state == self._states.Playing then
+		if humanCount(self) == 0 then
+			self:endRound("no humans left")
+			-- A round with no human left cannot rest on an unreachable Ended screen.
+			-- T-FLOW-014: settles to Lobby or MainMenu instead of softlocking.
+			if self._state == self._states.Ended then
+				leaveEndedIfUnreachable(self)
+			end
+		end
+	end
+	return true, self._state
+end
+
+-- Private per-player payload. Never part of the public snapshot.
+function RoundStateMachine.rolePayloadFor(self: any, id: string): any?
+	if self._roster[id] == nil then
+		return nil
+	end
+	local payload = self._roles[id]
+	if not payload then
+		return nil
+	end
+	return table.clone(payload)
+end
+
+-- Everything here may be replicated. No role, class of others, key position, or Neighbor identity.
+function RoundStateMachine.publicSnapshot(self: any): { [string]: any }
+	local roster = {}
+	for _, participant in participantsInOrder(self) do
+		table.insert(roster, {
+			name = participant.id,
+			isBot = participant.isBot,
+			ready = participant.ready,
+		})
+	end
+	return {
+		state = self._state,
+		roundId = self._roundId,
+		roster = roster,
+		queueCount = #self._queue,
+		gate = { readyCount = self._gate.readyCount, humanCount = self._gate.humanCount },
+		countdownEndsAt = self._countdownEndsAt,
+	}
+end
+
+return RoundStateMachine
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="12">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+    </Properties>
+    <Item class="StarterPlayerScripts" referent="13">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="Folder" referent="14">
+        <Properties>
+          <string name="Name">Client</string>
+        </Properties>
+        <Item class="LocalScript" referent="15">
+          <Properties>
+            <string name="Name">Main</string>
+            <string name="Source"><![CDATA[--!strict
+
+-- Playtest client: panel tengah yang berubah sesuai snapshot publik.
+-- Role hanya datang dari RoundPrivate (payload milik pemain sendiri).
+-- Tidak menyentuh nameplate dan highlight. Itu urusan server dan POV audit.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local intents = ReplicatedStorage:WaitForChild("RoundIntent")
+local publicState = ReplicatedStorage:WaitForChild("RoundPublic")
+local privateState = ReplicatedStorage:WaitForChild("RoundPrivate")
+
+local INDIGO = Color3.fromRGB(18, 22, 42)
+local RAISED = Color3.fromRGB(34, 40, 66)
+local AMBER = Color3.fromRGB(255, 205, 112)
+local TEAL = Color3.fromRGB(112, 225, 205)
+local PAPER = Color3.fromRGB(244, 238, 222)
+local DANGER = Color3.fromRGB(255, 112, 105)
+local GREEN = Color3.fromRGB(105, 225, 145)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "SNPlaytest"
+gui.ResetOnSpawn = false
+gui.Parent = playerGui
+
+local panel = Instance.new("Frame")
+panel.Name = "Panel"
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Position = UDim2.fromScale(0.5, 0.5)
+panel.Size = UDim2.fromScale(0.42, 0.52)
+panel.BackgroundColor3 = INDIGO
+panel.BackgroundTransparency = 0.08
+panel.BorderSizePixel = 0
+panel.ClipsDescendants = true
+panel.Parent = gui
+
+local title = Instance.new("TextLabel")
+title.Name = "Title"
+title.Size = UDim2.new(1, -24, 0, 44)
+title.Position = UDim2.fromOffset(12, 12)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.GothamBlack
+title.TextSize = 30
+title.TextColor3 = PAPER
+title.TextXAlignment = Enum.TextXAlignment.Center
+title.Parent = panel
+
+local body = Instance.new("TextLabel")
+body.Name = "Body"
+body.Size = UDim2.new(1, -24, 0, 150)
+body.Position = UDim2.fromOffset(12, 64)
+body.BackgroundTransparency = 1
+body.Font = Enum.Font.GothamMedium
+body.TextSize = 16
+body.TextColor3 = PAPER
+body.TextWrapped = true
+body.TextYAlignment = Enum.TextYAlignment.Top
+body.Parent = panel
+
+local notice = Instance.new("TextLabel")
+notice.Name = "Notice"
+notice.Size = UDim2.new(1, -24, 0, 30)
+notice.Position = UDim2.fromOffset(12, 218)
+notice.BackgroundTransparency = 1
+notice.Font = Enum.Font.GothamMedium
+notice.TextSize = 14
+notice.TextColor3 = TEAL
+notice.TextXAlignment = Enum.TextXAlignment.Center
+notice.Parent = panel
+
+local ROUND_LABEL: { [string]: string } = {
+	MainMenu = "Main Menu",
+	Lobby = "Lobby Teras",
+	ClassSelect = "Pilih Kelas",
+	ReadyGate = "Siap",
+	Countdown = "Hitung Mundur",
+	RoleReveal = "Role Reveal",
+	Playing = "Playing",
+	Ended = "Ended",
+}
+
+local classCards: { { name: string, skill: string } } = {
+	{ name = "Scout", skill = "Lebih cepat, buka rute." },
+	{ name = "Detective", skill = "Hint kunci terkuantisasi." },
+	{ name = "Bagger", skill = "Bawa dua kunci." },
+	{ name = "Brave", skill = "Tahan dan rescue." },
+	{ name = "Leader", skill = "Ping publik terbatas." },
+}
+
+local snapshot: { [string]: any } = {}
+local privatePayload: { [string]: any } = {}
+local noticeText: string = ""
+
+local function fire(intent: string)
+	intents:FireServer(intent)
+end
+
+local function rosterLines(): string
+	local roster = snapshot.roster
+	if type(roster) ~= "table" or #roster == 0 then
+		return "Belum ada peserta."
+	end
+	local lines = {}
+	for _, entry in roster do
+		if type(entry) == "table" then
+			local label = tostring(entry.name)
+			if entry.isBot then
+				label = label .. " [BOT]"
+			end
+			label = label .. (entry.ready and " - SIAP" or " - belum siap")
+			table.insert(lines, label)
+		end
+	end
+	return table.concat(lines, "\n")
+end
+
+local function queueLines(): string
+	local queueCount = tonumber(snapshot.queueCount) or 0
+	if queueCount <= 0 then
+		return ""
+	end
+	return "\nMenunggu ronde berikutnya: " .. queueCount .. " pemain."
+end
+
+local function countdownText(): string
+	local endsAt = tonumber(snapshot.countdownEndsAt) or 0
+	if endsAt <= 0 then
+		return rosterLines() .. "\n\nMenghitung mundur..."
+	end
+	local remain = math.max(0, math.ceil(endsAt - os.clock()))
+	return rosterLines() .. "\n\nMulai dalam " .. remain .. " detik. Gerak dibatasi."
+end
+
+local pendingButtons: { TextButton } = {}
+
+local function clearPending()
+	for _, old in pendingButtons do
+		old:Destroy()
+	end
+	table.clear(pendingButtons)
+end
+
+local function addButton(text: string, color: Color3, isPrimary: boolean, intent: string, offsetY: number)
+	local b = Instance.new("TextButton")
+	b.Name = "Btn_" .. intent
+	b.AnchorPoint = Vector2.new(0.5, 0)
+	b.Position = UDim2.fromScale(0.5, 1) + UDim2.fromOffset(0, -offsetY)
+	if isPrimary then
+		b.Size = UDim2.fromOffset(280, 54)
+		b.BackgroundColor3 = color
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 20
+		b.TextColor3 = Color3.fromRGB(24, 20, 10)
+	else
+		b.Size = UDim2.fromOffset(200, 40)
+		b.BackgroundColor3 = color
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 16
+		b.TextColor3 = PAPER
+	end
+	b.Text = text
+	b.Parent = panel
+	b.Activated:Connect(function()
+		b.Active = false
+		fire(intent)
+	end)
+	table.insert(pendingButtons, b)
+	return b
+end
+
+local function render()
+	clearPending()
+	local state: string = tostring(snapshot.state or "MainMenu")
+	title.Text = ROUND_LABEL[state] or state
+
+	if state == "MainMenu" then
+		body.Text = "Masuk ke teras rumah. Semua slot bot menunggu. Kamu yang menentukan mulai."
+		addButton("Masuk Lobby", AMBER, true, "EnterLobby", 66)
+	elseif state == "Lobby" or state == "ReadyGate" or state == "ClassSelect" then
+		local gate = snapshot.gate
+		local readyCount = 0
+		local humanCount = 0
+		if type(gate) == "table" then
+			readyCount = tonumber(gate.readyCount) or 0
+			humanCount = tonumber(gate.humanCount) or 0
+		end
+		body.Text = rosterLines()
+			.. queueLines()
+			.. "\nSiap: "
+			.. readyCount
+			.. "/"
+			.. humanCount
+			.. " manusia. Bot tidak bisa memulai ronde."
+		if state == "ClassSelect" then
+			local lines = {}
+			for _, card in classCards do
+				table.insert(lines, card.name .. " - " .. card.skill)
+			end
+			body.Text = body.Text .. "\n\n" .. table.concat(lines, "\n")
+			addButton("Tutup Kelas", AMBER, true, "CloseClass", 66)
+		else
+			addButton("Siap", GREEN, true, "Ready", 122)
+			addButton("Belum Siap", RAISED, false, "Unready", 66)
+			addButton("Lihat Kelas", TEAL, false, "OpenClassCard", 12)
+		end
+	elseif state == "Countdown" then
+		body.Text = countdownText()
+		addButton("Batal Siap", DANGER, true, "Unready", 66)
+	elseif state == "RoleReveal" then
+		if not privatePayload.role then
+			body.Text = "Menunggu role..."
+		else
+			local role = tostring(privatePayload.role)
+			local className = tostring(privatePayload.className or "")
+			local objective = tostring(privatePayload.objective or "")
+			body.Text = role
+				.. (className ~= "" and " - " .. className or "")
+				.. "\n\n"
+				.. objective
+				.. "\n\nKamu boleh bergerak pelan. Sprint mati sampai Playing."
+		end
+	elseif state == "Playing" then
+		local role = tostring(privatePayload.role or "Role belum diterima")
+		local objective = tostring(privatePayload.objective or "")
+		body.Text = role
+			.. "\n"
+			.. objective
+			.. "\n\nMode playtest flow. Gameplay kunci, basement, grab, dan rescue belum masuk."
+			.. queueLines()
+	elseif state == "Ended" then
+		body.Text = "Ronde selesai.\n\n" .. rosterLines() .. queueLines()
+		addButton("Rematch", AMBER, true, "Rematch", 122)
+		addButton("Menu", RAISED, false, "Menu", 66)
+	end
+
+	if noticeText ~= "" then
+		notice.Text = noticeText
+	else
+		notice.Text = ""
+	end
+end
+
+privateState.OnClientEvent:Connect(function(payload: any)
+	if type(payload) ~= "table" then
+		return
+	end
+	if payload.role then
+		privatePayload = payload
+		noticeText = ""
+	else
+		noticeText = tostring(payload.text or "")
+	end
+	render()
+end)
+
+publicState.OnClientEvent:Connect(function(nextSnapshot: any)
+	if type(nextSnapshot) ~= "table" then
+		return
+	end
+	local prevState = tostring(snapshot.state or "MainMenu")
+	snapshot = nextSnapshot
+	if tostring(snapshot.state or "MainMenu") ~= prevState then
+		noticeText = ""
+	end
+	if snapshot.state ~= "RoleReveal" and snapshot.state ~= "Playing" then
+		privatePayload = {}
+	end
+	render()
+end)
+
+-- Countdown timer is derived from snapshot endsAt, so refresh the label without a new remote.
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if tostring(snapshot.state or "") == "Countdown" then
+			body.Text = countdownText()
+		end
+	end
+end)
+
+render()
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="16">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <bool name="NeedsPivotMigration">false</bool>
+    </Properties>
+  </Item>
+</roblox>
