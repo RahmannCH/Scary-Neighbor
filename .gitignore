@@ -10,3 +10,6 @@ loop/logs/
 loop/STOP
 .DS_Store
 Thumbs.db
+loop/driver.lock
+loop/heartbeat.json
+
