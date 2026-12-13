@@ -249,6 +249,7 @@ local function cancelCountdown(self: any)
 	self._state = self._states.Lobby
 	self._snapshot = nil
 	self._countdownEndsAt = nil
+	self._roles = {}
 	admitQueued(self)
 	for _, participant in participantsInOrder(self) do
 		participant.ready = false
@@ -293,6 +294,7 @@ function RoundStateMachine.leaveLobby(self: any, id: string): (boolean, string)
 		return false, "not in lobby"
 	end
 	self._roster[id] = nil
+	self._roles[id] = nil
 	removeFromOrder(self, id)
 	if self._classOpener == id then
 		self._classOpener = nil
@@ -546,12 +548,14 @@ function RoundStateMachine.removePlayer(self: any, id: string): (boolean, string
 	for index, queued in self._queue do
 		if queued.id == id then
 			table.remove(self._queue, index)
+			self._roles[id] = nil
 			return true, "QueueSpectator removed"
 		end
 	end
 	if not self._roster[id] then
 		return false, "not in round"
 	end
+	self._roles[id] = nil
 	if self._state == self._states.Countdown then
 		self._roster[id] = nil
 		removeFromOrder(self, id)
@@ -611,6 +615,9 @@ end
 
 -- Private per-player payload. Never part of the public snapshot.
 function RoundStateMachine.rolePayloadFor(self: any, id: string): any?
+	if self._roster[id] == nil then
+		return nil
+	end
 	local payload = self._roles[id]
 	if not payload then
 		return nil

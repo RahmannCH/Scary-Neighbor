@@ -156,6 +156,11 @@ end
 local function sendPrivate(player)
 	local payload = machine:rolePayloadFor(idOf(player))
 	if payload then
+		local ok, path = Payloads.assertRolePayload(payload)
+		if not ok then
+			warn(`private payload rejected for player {player.UserId} at {path}`)
+			return
+		end
 		privateState:FireClient(player, payload)
 	end
 end

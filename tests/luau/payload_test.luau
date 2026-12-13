@@ -276,6 +276,9 @@ return {
 				"kid!",
 				"kid/kid",
 				"kid:kid",
+				"neighbor1",
+				"xNeighbor",
+				"kid_neighbor",
 			} do
 				rejects(function(s)
 					s.roster = { { name = bad, isBot = false, ready = true } }
@@ -400,6 +403,18 @@ return {
 			rejects(function(s)
 				s.countdownEndsAt = {}
 			end)
+			rejects(function(s)
+				setmetatable(s, { __index = {} })
+			end)
+			rejects(function(s)
+				setmetatable(s.roster, { __index = {} })
+			end)
+			rejects(function(s)
+				setmetatable(s.roster[1], { __index = {} })
+			end)
+			rejects(function(s)
+				setmetatable(s.gate, { __index = {} })
+			end)
 			assert(Payloads.assertPublic(nil) == false)
 			assert(Payloads.assertPublic("snapshot") == false)
 			assert(Payloads.assertPublic(42) == false)
@@ -426,6 +441,40 @@ return {
 				)
 			end
 			assert(frozenCount == canonicalCount, `state counts differ: frozen {frozenCount} vs canonical {canonicalCount}`)
+		end,
+	},
+	{
+		name = "T-PAY-010 assertRolePayload strict shape and roster neighbor substring",
+		run = function()
+			local ok, path = Payloads.assertRolePayload({ role = "Kid", className = "Scout", objective = "Escape" })
+			assert(ok, tostring(path))
+			assert(Payloads.assertRolePayload({ role = "Neighbor", className = "Neighbor" }))
+			assert(not Payloads.assertRolePayload({ role = 123 }))
+			assert(not Payloads.assertRolePayload({ role = "Monster" }))
+			assert(not Payloads.assertRolePayload({ role = "Kid", neighborIdentity = "kid2" }))
+			assert(not Payloads.assertRolePayload({ role = "Kid", className = 123 }))
+			assert(not Payloads.assertRolePayload({ role = "Kid", objective = {} }))
+			assert(not Payloads.assertRolePayload({ role = "Kid", className = string.rep("x", 257) }))
+			assert(not Payloads.assertRolePayload(nil))
+			assert(not Payloads.assertRolePayload("Kid"))
+			local cyclic: any = { role = "Kid", className = "Scout" }
+			cyclic.self = cyclic
+			local okCyclic, whyCyclic = pcall(Payloads.assertRolePayload, cyclic)
+			assert(okCyclic, "cyclic role payload threw: " .. tostring(whyCyclic))
+			assert(Payloads.assertRolePayload(cyclic) == false)
+			local mtPayload: any = setmetatable({ role = "Kid", className = "Scout" }, {
+				__index = { role = "Neighbor" },
+			})
+			local okMt, whyMt = pcall(Payloads.assertRolePayload, mtPayload)
+			assert(okMt, "metatable role payload threw: " .. tostring(whyMt))
+			for _, badName in { "neighbor1", "xNeighbor", "kid_neighbor" } do
+				local snapshot = base()
+				snapshot.roster = { { name = badName, isBot = false, ready = true } }
+				assert(Payloads.assertPublic(snapshot) == false, "name must reject: " .. badName)
+			end
+			local goodSnapshot = base()
+			goodSnapshot.roster = { { name = "kid1", isBot = false, ready = true } }
+			assert(Payloads.assertPublic(goodSnapshot))
 		end,
 	},
 }

@@ -652,7 +652,7 @@ return {
 		end,
 	},
 	{
-		name = "T-FLOW-026 internal failure reasonabsent from machine payloads",
+		name = "T-FLOW-026 internal failure reason absent from machine payloads",
 		run = function()
 			local clock = { value = 0 }
 			local machine = RoundStateMachine.new({
@@ -689,6 +689,38 @@ return {
 				assert(not leaks(subject), "internal reason reached a machine payload")
 			end
 			assert(machine:publicSnapshot().state == stateAfter)
+		end,
+	},
+	{
+		name = "T-FLOW-027 removed player role cleared after removePlayer and QueueSpectator rejoin",
+		run = function()
+			local clock = { value = 0 }
+			local machine = RoundStateMachine.new({
+				now = function()
+					return clock.value
+				end,
+				roundState = RoundState,
+				random = function(n)
+					assert(n == 2)
+					return 1
+				end,
+			})
+			machine:enterLobby("kid1")
+			machine:enterLobby("kid2")
+			machine:setReady("kid1", true)
+			machine:setReady("kid2", true)
+			clock.value = 15
+			assert(machine:finishCountdown())
+			assert(machine:revealDone())
+			assert(machine:state() == RoundState.Playing)
+			assert(machine:rolePayloadFor("kid1").role == "Neighbor")
+			assert(machine:rolePayloadFor("kid2").role == "Kid")
+			machine:removePlayer("kid1")
+			assert(machine:rolePayloadFor("kid1") == nil, "removed player must hold no role")
+			local ok, reason = machine:enterLobby("kid1")
+			assert(ok and reason == "QueueSpectator")
+			assert(machine:rolePayloadFor("kid1") == nil, "queue spectator must hold no stale role")
+			assert(machine:rolePayloadFor("kid2").role == "Kid", "legit kid keeps role")
 		end,
 	},
 }

@@ -118,6 +118,9 @@ local function isValidRosterName(name: any): boolean
 	if FORBIDDEN_ROSTER_NAMES[string.lower(name)] then
 		return false
 	end
+	if string.find(string.lower(name), "neighbor", 1, true) then
+		return false
+	end
 	return true
 end
 
@@ -154,6 +157,9 @@ end
 local function assertPublic(payload: any): (boolean, string?)
 	if type(payload) ~= "table" then
 		return false, "payload must be a table"
+	end
+	if getmetatable(payload) ~= nil then
+		return false, "payload.metatable"
 	end
 	local forbidden = findForbidden(payload, "payload", 0, {}, { count = 0 })
 	if forbidden then
@@ -198,6 +204,9 @@ local function assertPublic(payload: any): (boolean, string?)
 	if type(payload.roster) ~= "table" then
 		return false, "payload.roster must be a table"
 	end
+	if getmetatable(payload.roster) ~= nil then
+		return false, "payload.roster.metatable"
+	end
 	local rosterCount = rosterDenseCount(payload.roster)
 	if rosterCount == nil then
 		return false, "payload.roster"
@@ -206,6 +215,9 @@ local function assertPublic(payload: any): (boolean, string?)
 		local entry = payload.roster[index]
 		if type(entry) ~= "table" then
 			return false, "payload.roster entry shape"
+		end
+		if getmetatable(entry) ~= nil then
+			return false, "payload.roster entry metatable"
 		end
 		if not isValidRosterName(entry.name) or type(entry.isBot) ~= "boolean" or type(entry.ready) ~= "boolean" then
 			return false, "payload.roster entry shape"
@@ -218,6 +230,9 @@ local function assertPublic(payload: any): (boolean, string?)
 	end
 	if type(payload.gate) ~= "table" then
 		return false, "payload.gate must be a table"
+	end
+	if getmetatable(payload.gate) ~= nil then
+		return false, "payload.gate.metatable"
 	end
 	for key in payload.gate do
 		if type(key) ~= "string" or not GATE_FIELDS[key] then
@@ -238,10 +253,27 @@ local function assertRolePayload(payload: any): (boolean, string?)
 	if type(payload) ~= "table" then
 		return false, "payload must be a table"
 	end
-	if type(payload.role) ~= "string" then
-		return false, "payload.role must be a string"
+	local ok, result, reason = pcall(function()
+		for key in payload do
+			if key ~= "role" and key ~= "className" and key ~= "objective" then
+				return false, "payload." .. tostring(key)
+			end
+		end
+		if payload.role ~= "Kid" and payload.role ~= "Neighbor" then
+			return false, "payload.role"
+		end
+		for _, field in { "className", "objective" } do
+			local value = payload[field]
+			if value ~= nil and (type(value) ~= "string" or #value > 256) then
+				return false, "payload." .. field
+			end
+		end
+		return true, nil
+	end)
+	if not ok then
+		return false, "payload hostile"
 	end
-	return true, nil
+	return result, reason
 end
 
 local validSnapshot: any = {
@@ -291,6 +323,8 @@ cyclic.self = cyclic
 assert(not assertPublic(cyclic))
 assert(assertRolePayload({ role = "Kid", className = "Scout" }))
 assert(not assertRolePayload({ className = "Scout" }))
+assert(not assertRolePayload({ role = "Monster" }))
+assert(not assertRolePayload({ role = "Kid", neighborIdentity = "kid2" }))
 
 return table.freeze({
 	PUBLIC_PAYLOADS = PUBLIC_PAYLOADS,
