@@ -98,12 +98,22 @@ try {
 
     # Watchdog: poll instead of waiting on a single WaitForExit call.
     # A hung opencode-cli process can otherwise sit idle far past the timeout.
-    $deadline = (Get-Date).AddMinutes($MaxMinutesPerRound)
+    # Heartbeat refreshes every 30s so a frozen file is provably a frozen round.
+    $startedAt = Get-Date
+    $deadline = $startedAt.AddMinutes($MaxMinutesPerRound)
+    $lastBeat = $startedAt
     $hung = $false
     while (-not $proc.HasExited) {
       if ((Get-Date) -ge $deadline) {
         $hung = $true
         break
+      }
+      if (((Get-Date) - $lastBeat).TotalSeconds -ge 30) {
+        $elapsed = [int]((Get-Date) - $startedAt).TotalMinutes
+        $cpu = 0
+        try { $cpu = [math]::Round((Get-Process -Id $proc.Id -ErrorAction Stop).CPU, 1) } catch { $cpu = -1 }
+        Write-Heartbeat "running" $i "round $stamp elapsed ${elapsed}m cpu ${cpu}s"
+        $lastBeat = Get-Date
       }
       Start-Sleep -Seconds 5
     }
